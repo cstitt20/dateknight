@@ -720,6 +720,67 @@ def stats():
     return jsonify(data)
 
 
+# ── Venue autocomplete (OpenStreetMap / Nominatim) ───────────────────────────
+
+OSM_TYPE_MAP = {
+    "restaurant": "restaurant", "cafe": "restaurant", "fast_food": "restaurant",
+    "bar": "bar", "pub": "bar", "biergarten": "bar", "nightclub": "bar",
+    "park": "park", "nature_reserve": "park", "viewpoint": "park",
+    "garden": "garden",
+    "museum": "museum", "gallery": "museum",
+    "theatre": "venue", "cinema": "venue", "events_venue": "venue",
+    "attraction": "activity", "theme_park": "activity", "bowling_alley": "activity",
+    "amusement_arcade": "activity", "escape_game": "activity", "zoo": "activity",
+    "marketplace": "shop", "mall": "shop",
+    "monument": "landmark", "memorial": "landmark", "castle": "landmark",
+}
+
+# Bias (not restrict) results toward Colorado
+CO_VIEWBOX = "-109.06,41.05,-102.04,36.99"
+
+
+@app.route("/api/venue-search", methods=["GET"])
+@require_staff
+def venue_search():
+    q = request.args.get("q", "").strip()
+    if len(q) < 3 or not _SCRAPE:
+        return jsonify([])
+    try:
+        r = _req.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={"q": q, "format": "jsonv2", "addressdetails": 1,
+                    "extratags": 1, "namedetails": 1, "limit": 6,
+                    "countrycodes": "us", "dedupe": 1,
+                    "viewbox": CO_VIEWBOX, "bounded": 0},
+            headers={"User-Agent": "DateKnight/1.0 (venue autocomplete)"},
+            timeout=8,
+        )
+        out = []
+        for res in r.json():
+            name = (res.get("namedetails") or {}).get("name") or res.get("name") or ""
+            if not name:
+                continue
+            a = res.get("address", {})
+            street = " ".join(x for x in (a.get("house_number"), a.get("road")) if x)
+            city = a.get("city") or a.get("town") or a.get("village") or a.get("suburb") or ""
+            tail = " ".join(x for x in (a.get("state"), a.get("postcode")) if x)
+            address = ", ".join(x for x in (street, city, tail) if x)
+            ex = res.get("extratags") or {}
+            out.append({
+                "name": name,
+                "address": address,
+                "lat": float(res["lat"]), "lng": float(res["lon"]),
+                "phone": ex.get("phone") or ex.get("contact:phone") or "",
+                "website": ex.get("website") or ex.get("contact:website") or "",
+                "hours": ex.get("opening_hours") or "",
+                "type": OSM_TYPE_MAP.get(res.get("type"), ""),
+                "kind": (res.get("type") or "").replace("_", " "),
+            })
+        return jsonify(out)
+    except Exception:
+        return jsonify([])
+
+
 # ── Geocoding ────────────────────────────────────────────────────────────────
 
 @app.route("/api/geocode", methods=["GET"])

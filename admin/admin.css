@@ -434,6 +434,30 @@ input, select, textarea { font-family: inherit; color: var(--text); }
 .ai-btn-outline .ai-spinner, .ai-loading .ai-spinner { border-color: var(--red-dim); border-top-color: var(--red-bright); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ── Venue autocomplete ── */
+.autocomplete-wrap { position: relative; }
+.venue-suggest {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 20;
+  background: var(--bg-raise); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: var(--shadow); overflow: hidden;
+  margin-top: 4px;
+}
+.venue-suggest-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: none; border: none; border-bottom: 1px solid var(--border-soft);
+  padding: 10px 12px; text-align: left; color: var(--text);
+}
+.venue-suggest-item:hover { background: var(--bg-input); }
+.vs-icon { flex-shrink: 0; font-size: 16px; }
+.vs-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vs-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vs-sub { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vs-tags { flex-shrink: 0; font-size: 11px; letter-spacing: 2px; }
+.venue-suggest-foot {
+  font-size: 10.5px; color: var(--text-muted); padding: 6px 12px;
+  background: var(--bg-card);
+}
+
 /* ── Dashboard ── */
 .dash-stats {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

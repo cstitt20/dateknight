@@ -256,6 +256,67 @@ const Admin = (() => {
     _resetAiPanel();
   }
 
+  // ── Venue name autocomplete ───────────────────────────────────────────────
+
+  let venueSearchTimer = null;
+  let venueResults = [];
+
+  function venueSearchInput() {
+    clearTimeout(venueSearchTimer);
+    const q = document.getElementById("loc-name").value.trim();
+    if (q.length < 3) { hideVenueSuggest(); return; }
+    venueSearchTimer = setTimeout(async () => {
+      try {
+        venueResults = await api(`/venue-search?q=${encodeURIComponent(q)}`);
+      } catch { venueResults = []; }
+      const box = document.getElementById("venue-suggest");
+      if (!venueResults.length) { hideVenueSuggest(); return; }
+      box.innerHTML = venueResults.map((v, i) => `
+        <button class="venue-suggest-item" onclick="Admin.pickVenue(${i})">
+          <span class="vs-icon">${typeIcon(v.type || "other")}</span>
+          <span class="vs-body">
+            <span class="vs-name">${esc(v.name)}</span>
+            <span class="vs-sub">${esc(v.address || v.kind || "")}</span>
+          </span>
+          <span class="vs-tags">${v.phone ? "📞" : ""}${v.website ? "🌐" : ""}${v.hours ? "🕐" : ""}</span>
+        </button>`).join("")
+        + `<div class="venue-suggest-foot">Data from OpenStreetMap — review before saving</div>`;
+      box.style.display = "block";
+    }, 450);
+  }
+
+  function hideVenueSuggest() {
+    const box = document.getElementById("venue-suggest");
+    if (box) box.style.display = "none";
+  }
+
+  function pickVenue(i) {
+    const v = venueResults[i];
+    if (!v) return;
+    hideVenueSuggest();
+    const set = (id, val) => { document.getElementById(id).value = val; };
+    const fillIfEmpty = (id, val) => {
+      const el = document.getElementById(id);
+      if (val && !el.value.trim()) el.value = val;
+    };
+    set("loc-name", v.name);
+    if (v.address) set("loc-address", v.address);
+    if (v.lat && v.lng) {
+      set("loc-lat", v.lat.toFixed(6));
+      set("loc-lng", v.lng.toFixed(6));
+      placeMapPin(v.lat, v.lng);
+    }
+    if (v.type) set("loc-type", v.type);
+    fillIfEmpty("loc-phone", v.phone);
+    fillIfEmpty("loc-website", v.website);
+    fillIfEmpty("loc-hours", v.hours);
+    toast("Venue details filled ✓ — add the partner contact, then ✨ AI for the pitch");
+  }
+
+  document.addEventListener("click", e => {
+    if (!e.target.closest(".autocomplete-wrap")) hideVenueSuggest();
+  });
+
   async function autoGeocode(force = false) {
     const address = document.getElementById("loc-address").value.trim();
     const lat = document.getElementById("loc-lat").value;
@@ -1078,6 +1139,7 @@ const Admin = (() => {
     doLogin, doLogout, switchTab,
     openLocationModal, closeLocationModal, saveLocation, deleteLocation,
     filterLocations, filterLibrary, autoGeocode,
+    venueSearchInput, hideVenueSuggest, pickVenue,
     onLibDragStart, onLibDragEnd, handleLibraryDrop,
     onTlDragStart, onTlDragEnd, onTlDragOver, onTlDrop,
     removeTimelineItem, savePackage, resetBuilder, applySuggestion, checkVideoLength,
