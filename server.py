@@ -1,0 +1,915 @@
+"""Date Knight — backend server.
+
+Roles:
+  admin    — everything, including user management
+  designer — venue database + package designer (influencers, salespeople, ...)
+  customer — public site accounts, couples mode, saved-date lists
+"""
+import os
+import json
+import re
+import secrets
+import sqlite3
+from datetime import datetime
+from functools import wraps
+
+from flask import Flask, jsonify, request, send_from_directory, abort, session
+from flask_cors import CORS
+from werkzeug.security import generate_password_hash, check_password_hash
+
+# ── Env ───────────────────────────────────────────────────────────────────────
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(BASE, "dateknight.db")
+
+
+def _load_env():
+    for path in (os.path.join(BASE, ".env"),
+                 os.path.normpath(os.path.join(BASE, "..", "Sandbox", ".env"))):
+        if not os.path.isfile(path):
+            continue
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, _, v = line.partition("=")
+                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_env()
+
+try:
+    import anthropic as _anthropic
+    _AI = True
+except ImportError:
+    _AI = False
+
+try:
+    import requests as _req
+    from bs4 import BeautifulSoup as _BS
+    _SCRAPE = True
+except ImportError:
+    _SCRAPE = False
+
+# ── App ───────────────────────────────────────────────────────────────────────
+
+app = Flask(__name__, static_folder=BASE)
+CORS(app, supports_credentials=True)
+
+_secret_path = os.path.join(BASE, ".secret_key")
+if os.path.isfile(_secret_path):
+    app.secret_key = open(_secret_path).read().strip()
+else:
+    app.secret_key = secrets.token_hex(32)
+    with open(_secret_path, "w") as f:
+        f.write(app.secret_key)
+
+# ── DB helpers ────────────────────────────────────────────────────────────────
+
+JSON_LOC_FIELDS = ("tags",)
+JSON_PKG_FIELDS = ("timeline", "prep", "seasons")
+INTERNAL_LOC_FIELDS = ("contact_name", "contact_email", "contact_phone",
+                       "deal_terms", "internal_notes")
+
+
+def db():
+    conn = sqlite3.connect(DB)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def _parse_json_fields(d, fields):
+    for k in fields:
+        if k in d and isinstance(d[k], str):
+            try:
+                d[k] = json.loads(d[k])
+            except json.JSONDecodeError:
+                d[k] = []
+    return d
+
+
+def loc_to_dict(row, staff=False):
+    d = _parse_json_fields(dict(row), JSON_LOC_FIELDS)
+    if not staff:
+        for k in INTERNAL_LOC_FIELDS:
+            d.pop(k, None)
+    return d
+
+
+def pkg_to_dict(row):
+    return _parse_json_fields(dict(row), JSON_PKG_FIELDS)
+
+
+def user_to_dict(row):
+    d = dict(row)
+    d.pop("password_hash", None)
+    return d
+
+
+# ── Auth helpers ──────────────────────────────────────────────────────────────
+
+def current_user(conn=None):
+    uid = session.get("uid")
+    if not uid:
+        return None
+    close = False
+    if conn is None:
+        conn, close = db(), True
+    row = conn.execute("SELECT * FROM users WHERE id=? AND active=1", (uid,)).fetchone()
+    if close:
+        conn.close()
+    return row
+
+
+def is_staff(user):
+    return user is not None and user["role"] in ("admin", "designer")
+
+
+def require_role(*roles):
+    def deco(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            user = current_user()
+            if user is None:
+                return jsonify({"error": "Not signed in"}), 401
+            if roles and user["role"] not in roles:
+                return jsonify({"error": "Not authorized"}), 403
+            request.user = user
+            return fn(*args, **kwargs)
+        return wrapper
+    return deco
+
+
+require_staff = require_role("admin", "designer")
+require_admin = require_role("admin")
+require_login = require_role()
+
+# ── Static serving ────────────────────────────────────────────────────────────
+
+@app.route("/")
+def frontend():
+    return send_from_directory(BASE, "index.html")
+
+
+@app.route("/admin")
+@app.route("/admin/")
+def admin_root():
+    return send_from_directory(os.path.join(BASE, "admin"), "index.html")
+
+
+@app.route("/admin/<path:p>")
+def admin_static(p):
+    return send_from_directory(os.path.join(BASE, "admin"), p)
+
+
+@app.route("/<path:p>")
+def root_static(p):
+    full = os.path.join(BASE, p)
+    if os.path.isfile(full):
+        return send_from_directory(BASE, p)
+    abort(404)
+
+
+# ── Auth API ──────────────────────────────────────────────────────────────────
+
+@app.route("/api/auth/signup", methods=["POST"])
+def signup():
+    d = request.json or {}
+    name = (d.get("name") or "").strip()
+    email = (d.get("email") or "").strip().lower()
+    password = d.get("password") or ""
+    if not name or not email or len(password) < 6:
+        return jsonify({"error": "Name, email and a 6+ character password are required"}), 400
+    with db() as conn:
+        if conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+            return jsonify({"error": "An account with that email already exists"}), 409
+        cur = conn.execute(
+            "INSERT INTO users (name,email,password_hash,role,created_at) VALUES (?,?,?,?,?)",
+            (name, email, generate_password_hash(password), "customer",
+             datetime.utcnow().isoformat()),
+        )
+        session["uid"] = cur.lastrowid
+        row = conn.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
+    return jsonify(user_to_dict(row)), 201
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def login():
+    d = request.json or {}
+    email = (d.get("email") or "").strip().lower()
+    password = d.get("password") or ""
+    with db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    if not row or not check_password_hash(row["password_hash"], password):
+        return jsonify({"error": "Invalid email or password"}), 401
+    if not row["active"]:
+        return jsonify({"error": "This account has been deactivated"}), 403
+    session["uid"] = row["id"]
+    return jsonify(user_to_dict(row))
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def logout():
+    session.pop("uid", None)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/auth/me", methods=["GET"])
+def me():
+    with db() as conn:
+        user = current_user(conn)
+        if user is None:
+            return jsonify({"user": None})
+        d = user_to_dict(user)
+        d["partner"] = None
+        if user["couple_id"]:
+            p = conn.execute(
+                "SELECT name FROM users WHERE couple_id=? AND id!=?",
+                (user["couple_id"], user["id"]),
+            ).fetchone()
+            if p:
+                d["partner"] = p["name"]
+    return jsonify({"user": d})
+
+
+# ── Users API (admin) ────────────────────────────────────────────────────────
+
+@app.route("/api/users", methods=["GET"])
+@require_admin
+def list_users():
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM users ORDER BY CASE role WHEN 'admin' THEN 0 "
+            "WHEN 'designer' THEN 1 ELSE 2 END, name"
+        ).fetchall()
+    return jsonify([user_to_dict(r) for r in rows])
+
+
+@app.route("/api/users", methods=["POST"])
+@require_admin
+def create_user():
+    d = request.json or {}
+    name = (d.get("name") or "").strip()
+    email = (d.get("email") or "").strip().lower()
+    password = d.get("password") or ""
+    role = d.get("role") or "designer"
+    if role not in ("admin", "designer", "customer"):
+        return jsonify({"error": "Invalid role"}), 400
+    if not name or not email or len(password) < 6:
+        return jsonify({"error": "Name, email and a 6+ character password are required"}), 400
+    with db() as conn:
+        if conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+            return jsonify({"error": "An account with that email already exists"}), 409
+        cur = conn.execute(
+            "INSERT INTO users (name,email,password_hash,role,created_at) VALUES (?,?,?,?,?)",
+            (name, email, generate_password_hash(password), role,
+             datetime.utcnow().isoformat()),
+        )
+        row = conn.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
+    return jsonify(user_to_dict(row)), 201
+
+
+@app.route("/api/users/<int:user_id>", methods=["PUT"])
+@require_admin
+def update_user(user_id):
+    d = request.json or {}
+    with db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        if not row:
+            abort(404)
+        name = (d.get("name") or row["name"]).strip()
+        role = d.get("role") or row["role"]
+        active = 1 if d.get("active", row["active"]) else 0
+        if user_id == request.user["id"] and (role != "admin" or not active):
+            return jsonify({"error": "You can't demote or deactivate yourself"}), 400
+        conn.execute("UPDATE users SET name=?, role=?, active=? WHERE id=?",
+                     (name, role, active, user_id))
+        if d.get("password"):
+            if len(d["password"]) < 6:
+                return jsonify({"error": "Password must be 6+ characters"}), 400
+            conn.execute("UPDATE users SET password_hash=? WHERE id=?",
+                         (generate_password_hash(d["password"]), user_id))
+        row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    return jsonify(user_to_dict(row))
+
+
+# ── Couples API ───────────────────────────────────────────────────────────────
+
+@app.route("/api/couple/invite", methods=["POST"])
+@require_login
+def couple_invite():
+    user = request.user
+    with db() as conn:
+        couple_id = user["couple_id"]
+        if couple_id:
+            code = conn.execute("SELECT invite_code FROM couples WHERE id=?",
+                                (couple_id,)).fetchone()["invite_code"]
+        else:
+            code = secrets.token_hex(3).upper()
+            cur = conn.execute(
+                "INSERT INTO couples (invite_code,created_at) VALUES (?,?)",
+                (code, datetime.utcnow().isoformat()),
+            )
+            conn.execute("UPDATE users SET couple_id=? WHERE id=?",
+                         (cur.lastrowid, user["id"]))
+            conn.execute("UPDATE saves SET couple_id=? WHERE user_id=?",
+                         (cur.lastrowid, user["id"]))
+    return jsonify({"invite_code": code})
+
+
+@app.route("/api/couple/join", methods=["POST"])
+@require_login
+def couple_join():
+    code = ((request.json or {}).get("code") or "").strip().upper()
+    with db() as conn:
+        couple = conn.execute("SELECT * FROM couples WHERE invite_code=?",
+                              (code,)).fetchone()
+        if not couple:
+            return jsonify({"error": "Invalid invite code"}), 404
+        members = conn.execute("SELECT COUNT(*) FROM users WHERE couple_id=?",
+                               (couple["id"],)).fetchone()[0]
+        if members >= 2:
+            return jsonify({"error": "That couple already has two members"}), 409
+        conn.execute("UPDATE users SET couple_id=? WHERE id=?",
+                     (couple["id"], request.user["id"]))
+        conn.execute("UPDATE saves SET couple_id=? WHERE user_id=?",
+                     (couple["id"], request.user["id"]))
+        partner = conn.execute(
+            "SELECT name FROM users WHERE couple_id=? AND id!=?",
+            (couple["id"], request.user["id"]),
+        ).fetchone()
+    return jsonify({"ok": True, "partner": partner["name"] if partner else None})
+
+
+@app.route("/api/couple/leave", methods=["POST"])
+@require_login
+def couple_leave():
+    with db() as conn:
+        conn.execute("UPDATE users SET couple_id=NULL WHERE id=?", (request.user["id"],))
+        conn.execute("UPDATE saves SET couple_id=NULL WHERE user_id=?", (request.user["id"],))
+    return jsonify({"ok": True})
+
+
+# ── Saves (couple date list) ─────────────────────────────────────────────────
+
+@app.route("/api/saves", methods=["GET"])
+@require_login
+def list_saves():
+    user = request.user
+    with db() as conn:
+        if user["couple_id"]:
+            rows = conn.execute(
+                """SELECT s.*, u.name AS saved_by FROM saves s
+                   JOIN users u ON u.id = s.user_id
+                   WHERE s.couple_id=? ORDER BY s.created_at DESC""",
+                (user["couple_id"],),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT s.*, u.name AS saved_by FROM saves s
+                   JOIN users u ON u.id = s.user_id
+                   WHERE s.user_id=? ORDER BY s.created_at DESC""",
+                (user["id"],),
+            ).fetchall()
+        out = []
+        for r in rows:
+            pkg = conn.execute("SELECT * FROM packages WHERE id=? AND published=1",
+                               (r["package_id"],)).fetchone()
+            if pkg:
+                p = enrich_package(pkg_to_dict(pkg), conn, staff=False)
+                p["saved_by"] = r["saved_by"]
+                p["saved_by_me"] = r["user_id"] == user["id"]
+                out.append(p)
+    return jsonify(out)
+
+
+@app.route("/api/saves", methods=["POST"])
+@require_login
+def add_save():
+    pkg_id = (request.json or {}).get("package_id")
+    user = request.user
+    with db() as conn:
+        if not conn.execute("SELECT 1 FROM packages WHERE id=?", (pkg_id,)).fetchone():
+            abort(404)
+        scope = ("couple_id=?", user["couple_id"]) if user["couple_id"] else ("user_id=?", user["id"])
+        exists = conn.execute(
+            f"SELECT 1 FROM saves WHERE package_id=? AND {scope[0]}", (pkg_id, scope[1])
+        ).fetchone()
+        if not exists:
+            conn.execute(
+                "INSERT INTO saves (user_id,couple_id,package_id,created_at) VALUES (?,?,?,?)",
+                (user["id"], user["couple_id"], pkg_id, datetime.utcnow().isoformat()),
+            )
+    return jsonify({"ok": True})
+
+
+@app.route("/api/saves/<int:pkg_id>", methods=["DELETE"])
+@require_login
+def remove_save(pkg_id):
+    user = request.user
+    with db() as conn:
+        if user["couple_id"]:
+            conn.execute("DELETE FROM saves WHERE package_id=? AND couple_id=?",
+                         (pkg_id, user["couple_id"]))
+        else:
+            conn.execute("DELETE FROM saves WHERE package_id=? AND user_id=?",
+                         (pkg_id, user["id"]))
+    return jsonify({"ok": True})
+
+
+# ── Locations API ─────────────────────────────────────────────────────────────
+
+@app.route("/api/locations", methods=["GET"])
+def list_locations():
+    staff = is_staff(current_user())
+    search = request.args.get("search", "").strip()
+    loc_type = request.args.get("type", "").strip()
+    with db() as conn:
+        q, params = "SELECT * FROM locations WHERE 1=1", []
+        if search:
+            q += " AND (name LIKE ? OR address LIKE ? OR description LIKE ?)"
+            s = f"%{search}%"
+            params += [s, s, s]
+        if loc_type:
+            q += " AND type = ?"
+            params.append(loc_type)
+        q += " ORDER BY name ASC"
+        rows = conn.execute(q, params).fetchall()
+    return jsonify([loc_to_dict(r, staff=staff) for r in rows])
+
+
+@app.route("/api/locations/<int:loc_id>", methods=["GET"])
+def get_location(loc_id):
+    staff = is_staff(current_user())
+    with db() as conn:
+        row = conn.execute("SELECT * FROM locations WHERE id=?", (loc_id,)).fetchone()
+    if not row:
+        abort(404)
+    return jsonify(loc_to_dict(row, staff=staff))
+
+
+def _loc_values(d):
+    return (
+        d.get("name", ""), d.get("type", "other"), d.get("address", ""),
+        d.get("lat"), d.get("lng"), d.get("description", ""),
+        d.get("price_range", ""), json.dumps(d.get("tags", [])),
+        d.get("photo_url", ""), d.get("hours", ""), d.get("phone", ""),
+        d.get("website", ""), d.get("region", "Denver / Castle Rock, CO"),
+        d.get("setting", "indoor"), d.get("contact_name", ""),
+        d.get("contact_email", ""), d.get("contact_phone", ""),
+        d.get("deal_terms", ""), d.get("internal_notes", ""),
+    )
+
+
+@app.route("/api/locations", methods=["POST"])
+@require_staff
+def create_location():
+    d = request.json or {}
+    with db() as conn:
+        cur = conn.execute(
+            """INSERT INTO locations
+               (name,type,address,lat,lng,description,price_range,tags,photo_url,
+                hours,phone,website,region,setting,contact_name,contact_email,
+                contact_phone,deal_terms,internal_notes,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            _loc_values(d) + (datetime.utcnow().isoformat(),),
+        )
+        row = conn.execute("SELECT * FROM locations WHERE id=?", (cur.lastrowid,)).fetchone()
+    return jsonify(loc_to_dict(row, staff=True)), 201
+
+
+@app.route("/api/locations/<int:loc_id>", methods=["PUT"])
+@require_staff
+def update_location(loc_id):
+    d = request.json or {}
+    with db() as conn:
+        conn.execute(
+            """UPDATE locations SET name=?,type=?,address=?,lat=?,lng=?,description=?,
+               price_range=?,tags=?,photo_url=?,hours=?,phone=?,website=?,region=?,
+               setting=?,contact_name=?,contact_email=?,contact_phone=?,deal_terms=?,
+               internal_notes=? WHERE id=?""",
+            _loc_values(d) + (loc_id,),
+        )
+        row = conn.execute("SELECT * FROM locations WHERE id=?", (loc_id,)).fetchone()
+    if not row:
+        abort(404)
+    return jsonify(loc_to_dict(row, staff=True))
+
+
+@app.route("/api/locations/<int:loc_id>", methods=["DELETE"])
+@require_staff
+def delete_location(loc_id):
+    with db() as conn:
+        conn.execute("DELETE FROM locations WHERE id=?", (loc_id,))
+    return jsonify({"ok": True})
+
+
+# ── Packages API ──────────────────────────────────────────────────────────────
+
+def enrich_package(pkg_dict, conn, staff=False):
+    enriched = []
+    for step in pkg_dict.get("timeline", []):
+        loc = None
+        if step.get("location_id"):
+            row = conn.execute("SELECT * FROM locations WHERE id=?",
+                               (step["location_id"],)).fetchone()
+            if row:
+                loc = loc_to_dict(row, staff=staff)
+        enriched.append({**step, "location": loc})
+    pkg_dict["timeline"] = enriched
+    if pkg_dict.get("author_id"):
+        a = conn.execute("SELECT name FROM users WHERE id=?",
+                         (pkg_dict["author_id"],)).fetchone()
+        pkg_dict["author_name"] = a["name"] if a else None
+    return pkg_dict
+
+
+@app.route("/api/packages", methods=["GET"])
+def list_packages():
+    staff = is_staff(current_user())
+    with db() as conn:
+        q = "SELECT * FROM packages"
+        if not staff or request.args.get("published") == "1":
+            q += " WHERE published=1"
+        q += " ORDER BY created_at DESC"
+        rows = conn.execute(q).fetchall()
+        pkgs = [enrich_package(pkg_to_dict(r), conn, staff=staff) for r in rows]
+    return jsonify(pkgs)
+
+
+@app.route("/api/packages/<int:pkg_id>", methods=["GET"])
+def get_package(pkg_id):
+    staff = is_staff(current_user())
+    with db() as conn:
+        row = conn.execute("SELECT * FROM packages WHERE id=?", (pkg_id,)).fetchone()
+        if not row or (not staff and not row["published"]):
+            abort(404)
+        pkg = enrich_package(pkg_to_dict(row), conn, staff=staff)
+    return jsonify(pkg)
+
+
+def _pkg_values(d):
+    return (
+        d.get("title", ""), d.get("category", "romantic"), d.get("tagline", ""),
+        d.get("description", ""), d.get("cost_estimate", ""), d.get("duration", ""),
+        d.get("duration_hours"), d.get("image_url", ""), d.get("video_url", ""),
+        json.dumps(d.get("timeline", [])), json.dumps(d.get("prep", [])),
+        json.dumps(d.get("seasons", [])), d.get("setting", "mixed"),
+        d.get("region", "Denver / Castle Rock, CO"),
+        1 if d.get("published") else 0,
+    )
+
+
+def _can_edit_pkg(user, row):
+    return user["role"] == "admin" or row["author_id"] in (None, user["id"])
+
+
+@app.route("/api/packages", methods=["POST"])
+@require_staff
+def create_package():
+    d = request.json or {}
+    now = datetime.utcnow().isoformat()
+    with db() as conn:
+        cur = conn.execute(
+            """INSERT INTO packages
+               (title,category,tagline,description,cost_estimate,duration,
+                duration_hours,image_url,video_url,timeline,prep,seasons,setting,
+                region,published,author_id,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            _pkg_values(d) + (request.user["id"], now, now),
+        )
+        row = conn.execute("SELECT * FROM packages WHERE id=?", (cur.lastrowid,)).fetchone()
+        pkg = enrich_package(pkg_to_dict(row), conn, staff=True)
+    return jsonify(pkg), 201
+
+
+@app.route("/api/packages/<int:pkg_id>", methods=["PUT"])
+@require_staff
+def update_package(pkg_id):
+    d = request.json or {}
+    with db() as conn:
+        row = conn.execute("SELECT * FROM packages WHERE id=?", (pkg_id,)).fetchone()
+        if not row:
+            abort(404)
+        if not _can_edit_pkg(request.user, row):
+            return jsonify({"error": "Only the author or an admin can edit this package"}), 403
+        conn.execute(
+            """UPDATE packages SET title=?,category=?,tagline=?,description=?,
+               cost_estimate=?,duration=?,duration_hours=?,image_url=?,video_url=?,
+               timeline=?,prep=?,seasons=?,setting=?,region=?,published=?,updated_at=?
+               WHERE id=?""",
+            _pkg_values(d) + (datetime.utcnow().isoformat(), pkg_id),
+        )
+        row = conn.execute("SELECT * FROM packages WHERE id=?", (pkg_id,)).fetchone()
+        pkg = enrich_package(pkg_to_dict(row), conn, staff=True)
+    return jsonify(pkg)
+
+
+@app.route("/api/packages/<int:pkg_id>/duplicate", methods=["POST"])
+@require_staff
+def duplicate_package(pkg_id):
+    now = datetime.utcnow().isoformat()
+    with db() as conn:
+        row = conn.execute("SELECT * FROM packages WHERE id=?", (pkg_id,)).fetchone()
+        if not row:
+            abort(404)
+        cur = conn.execute(
+            """INSERT INTO packages
+               (title,category,tagline,description,cost_estimate,duration,
+                duration_hours,image_url,video_url,timeline,prep,seasons,setting,
+                region,published,author_id,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)""",
+            (
+                row["title"] + " (Copy)", row["category"], row["tagline"],
+                row["description"], row["cost_estimate"], row["duration"],
+                row["duration_hours"], row["image_url"], row["video_url"],
+                row["timeline"], row["prep"], row["seasons"], row["setting"],
+                row["region"], request.user["id"], now, now,
+            ),
+        )
+        new = conn.execute("SELECT * FROM packages WHERE id=?", (cur.lastrowid,)).fetchone()
+        pkg = enrich_package(pkg_to_dict(new), conn, staff=True)
+    return jsonify(pkg), 201
+
+
+@app.route("/api/packages/<int:pkg_id>", methods=["DELETE"])
+@require_staff
+def delete_package(pkg_id):
+    with db() as conn:
+        row = conn.execute("SELECT * FROM packages WHERE id=?", (pkg_id,)).fetchone()
+        if not row:
+            abort(404)
+        if not _can_edit_pkg(request.user, row):
+            return jsonify({"error": "Only the author or an admin can delete this package"}), 403
+        conn.execute("DELETE FROM packages WHERE id=?", (pkg_id,))
+        conn.execute("DELETE FROM saves WHERE package_id=?", (pkg_id,))
+    return jsonify({"ok": True})
+
+
+# ── Geocoding ────────────────────────────────────────────────────────────────
+
+@app.route("/api/geocode", methods=["GET"])
+@require_staff
+def geocode():
+    q = request.args.get("q", "").strip()
+    if not q or not _SCRAPE:
+        return jsonify({"error": "No query or requests library unavailable"}), 400
+    try:
+        r = _req.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={"q": q, "format": "json", "limit": 1},
+            headers={"User-Agent": "DateKnight/1.0 (venue geocoder)"},
+            timeout=8,
+        )
+        results = r.json()
+        if not results:
+            return jsonify({"error": "Address not found"}), 404
+        return jsonify({"lat": float(results[0]["lat"]), "lng": float(results[0]["lon"]),
+                        "display_name": results[0].get("display_name", "")})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# ── AI endpoints (staff only) ────────────────────────────────────────────────
+
+AI_MODEL = "claude-opus-4-8"
+
+
+def _ai_client():
+    if not _AI:
+        return None
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    return _anthropic.Anthropic(api_key=key) if key else None
+
+
+def _ai_json(client, prompt, max_tokens=2048):
+    msg = client.messages.create(model=AI_MODEL, max_tokens=max_tokens,
+                                 messages=[{"role": "user", "content": prompt}])
+    text = "".join(b.text for b in msg.content if b.type == "text").strip()
+    m = re.search(r"\{.*\}", text, re.DOTALL)
+    if not m:
+        raise ValueError("Unexpected AI response")
+    return json.loads(m.group())
+
+
+@app.route("/api/ai/complete", methods=["POST"])
+@require_staff
+def ai_complete():
+    client = _ai_client()
+    if not client:
+        return jsonify({"error": "AI unavailable — set ANTHROPIC_API_KEY"}), 503
+    d = request.json or {}
+    name = (d.get("name") or "").strip()
+    address = (d.get("address") or "").strip()
+    if not name:
+        return jsonify({"error": "name is required"}), 400
+    prompt = f"""You are helping build a date night planning app for Denver, CO / Castle Rock, CO.
+
+Location:
+Name: {name}
+Address: {address or "unknown"}
+
+Return ONLY a JSON object (no markdown fences, no extra text):
+{{
+  "description": "2-3 sentences on what makes this place great for a date",
+  "hours": "typical hours e.g. Mon-Sat 5-11 PM",
+  "price_range": "one of: Free, $, $$, $$$, $$$$",
+  "tags": ["up to 6 relevant tags"],
+  "website": "official URL or empty string",
+  "phone": "phone number or empty string",
+  "setting": "one of: indoor, outdoor, mixed",
+  "verbal_pitch": "One vivid paragraph (3-5 sentences) selling this venue as a date spot."
+}}"""
+    try:
+        return jsonify(_ai_json(client, prompt, max_tokens=1024))
+    except Exception as e:
+        return jsonify({"error": f"AI error: {e}"}), 500
+
+
+@app.route("/api/ai/photos", methods=["POST"])
+@require_staff
+def ai_photos():
+    d = request.json or {}
+    website = (d.get("website") or "").strip()
+    name = (d.get("name") or "").strip()
+    photos = []
+    hdrs = {"User-Agent": "Mozilla/5.0 (compatible; DateKnightBot/1.0)"}
+
+    def _add(url, label, source):
+        if url and url.startswith("http") and not any(p["url"] == url for p in photos):
+            photos.append({"url": url, "label": label, "source": source})
+
+    if _SCRAPE and website:
+        try:
+            resp = _req.get(website, timeout=8, headers=hdrs)
+            soup = _BS(resp.text, "html.parser")
+            og = soup.find("meta", property="og:image")
+            if og:
+                _add(og.get("content"), "Website", "og")
+            tw = soup.find("meta", attrs={"name": "twitter:image"})
+            if tw:
+                _add(tw.get("content"), "Website", "twitter")
+            for script in soup.find_all("script", type="application/ld+json"):
+                try:
+                    ld = json.loads(script.string or "")
+                    for item in (ld if isinstance(ld, list) else [ld]):
+                        img = item.get("image")
+                        if isinstance(img, str):
+                            _add(img, "Schema", "schema")
+                        elif isinstance(img, list):
+                            for u in img:
+                                if isinstance(u, str):
+                                    _add(u, "Schema", "schema")
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    if _SCRAPE and name:
+        try:
+            slug = name.replace(" ", "_")
+            r = _req.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/{slug}",
+                         timeout=5, headers=hdrs)
+            if r.ok:
+                thumb = r.json().get("thumbnail", {}).get("source")
+                if thumb:
+                    _add(thumb, "Wikipedia", "wikipedia")
+        except Exception:
+            pass
+
+    return jsonify({"photos": photos[:8]})
+
+
+@app.route("/api/ai/deep-dive", methods=["POST"])
+@require_staff
+def ai_deep_dive():
+    client = _ai_client()
+    if not client:
+        return jsonify({"error": "AI unavailable — set ANTHROPIC_API_KEY"}), 503
+    d = request.json or {}
+    name = (d.get("name") or "").strip()
+    address = (d.get("address") or "").strip()
+    if not name:
+        return jsonify({"error": "name is required"}), 400
+    prompt = f"""You are an expert date night planner for Denver, CO / Castle Rock, CO.
+
+Do a deep-dive on this venue as a date spot:
+Name: {name}
+Address: {address or "unknown"}
+
+Write a structured guide using markdown with ## headers. Be specific and vivid.
+
+## Vibe & Atmosphere
+## Best Date Scenarios
+## What to Order / Do
+## Insider Tips
+## Pair It With
+## Watch Out For
+## Proposal Potential: X/10"""
+    try:
+        msg = client.messages.create(model=AI_MODEL, max_tokens=2048,
+                                     messages=[{"role": "user", "content": prompt}])
+        text = "".join(b.text for b in msg.content if b.type == "text").strip()
+        return jsonify({"content": text})
+    except Exception as e:
+        return jsonify({"error": f"AI error: {e}"}), 500
+
+
+@app.route("/api/ai/suggest-package", methods=["POST"])
+@require_staff
+def ai_suggest_package():
+    """Draft a full date package from the venue database.
+
+    Intended mainly for the 'free' category — paid packages are curated B2B
+    inventory and should be hand-built, though the draft is a starting point
+    either way.
+    """
+    client = _ai_client()
+    if not client:
+        return jsonify({"error": "AI unavailable — set ANTHROPIC_API_KEY"}), 503
+    d = request.json or {}
+    category = d.get("category") or "free"
+    vibe = (d.get("vibe") or "").strip()
+    budget = (d.get("budget") or "").strip()
+
+    with db() as conn:
+        rows = conn.execute("SELECT * FROM locations ORDER BY name").fetchall()
+    venues = [
+        {k: v for k, v in loc_to_dict(r).items()
+         if k in ("id", "name", "type", "address", "description", "price_range",
+                  "tags", "hours", "setting")}
+        for r in rows
+    ]
+    if not venues:
+        return jsonify({"error": "No venues in the database yet"}), 400
+
+    prompt = f"""You are the head date planner for Date Knight, a curated date-package app for Denver / Castle Rock, CO.
+
+Here is our venue database (JSON):
+{json.dumps(venues)}
+
+Draft ONE complete date package.
+Category: {category}
+Vibe / notes from the planner: {vibe or "planner's choice"}
+Budget target: {budget or "flexible"}
+
+Rules:
+- Use ONLY venues from the database, referenced by their numeric "id".
+- 2-4 stops that flow well geographically and in time.
+- Times in "H:MM AM/PM" format.
+
+Return ONLY a JSON object (no markdown fences):
+{{
+  "title": "package title",
+  "tagline": "one line that sells the vibe",
+  "description": "2-3 sentence description for the detail page",
+  "cost_estimate": "e.g. $60-$100",
+  "duration": "e.g. 4 hrs",
+  "duration_hours": 4,
+  "setting": "indoor | outdoor | mixed",
+  "seasons": ["applicable seasons from: spring, summer, fall, winter"],
+  "prep": ["2-4 short 'before you go' checklist items"],
+  "timeline": [
+    {{"location_id": 1, "time": "6:00 PM", "notes": "what to do at this stop and why"}}
+  ]
+}}"""
+    try:
+        draft = _ai_json(client, prompt, max_tokens=2048)
+        valid_ids = {v["id"] for v in venues}
+        draft["timeline"] = [s for s in draft.get("timeline", [])
+                             if s.get("location_id") in valid_ids]
+        draft["category"] = category
+        return jsonify(draft)
+    except Exception as e:
+        return jsonify({"error": f"AI error: {e}"}), 500
+
+
+# ── Location types ────────────────────────────────────────────────────────────
+
+@app.route("/api/location-types", methods=["GET"])
+def location_types():
+    return jsonify([
+        {"id": "restaurant", "label": "Restaurant",       "icon": "🍽"},
+        {"id": "bar",        "label": "Bar / Lounge",     "icon": "🍸"},
+        {"id": "park",       "label": "Park / Trail",     "icon": "🏔"},
+        {"id": "venue",      "label": "Venue",            "icon": "🎭"},
+        {"id": "museum",     "label": "Museum / Gallery", "icon": "🖼"},
+        {"id": "garden",     "label": "Garden / Nature",  "icon": "🌿"},
+        {"id": "shop",       "label": "Shop / Market",    "icon": "🛍"},
+        {"id": "landmark",   "label": "Landmark",         "icon": "🏛"},
+        {"id": "activity",   "label": "Activity",         "icon": "🎳"},
+        {"id": "other",      "label": "Other",            "icon": "📍"},
+    ])
+
+
+# ── Run ───────────────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    from init_db import init_db
+    init_db()
+    print("\n  Date Knight running:")
+    print("  Customer site   ->  http://localhost:5175")
+    print("  Designer portal ->  http://localhost:5175/admin\n")
+    app.run(port=5175, debug=True, use_reloader=False)

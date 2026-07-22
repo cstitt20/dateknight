@@ -1,0 +1,178 @@
+"""Date Knight — database setup.
+
+Creates the schema and seeds it. If the old Sandbox database
+(../Sandbox/dateplace.db) exists, its venues and packages are migrated in
+so nothing built in the MVP is lost.
+"""
+import os
+import sqlite3
+import json
+import secrets
+from datetime import datetime
+
+from werkzeug.security import generate_password_hash
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(BASE, "dateknight.db")
+SANDBOX_DB = os.path.normpath(os.path.join(BASE, "..", "Sandbox", "dateplace.db"))
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'customer',  -- admin | designer | customer
+    active        INTEGER NOT NULL DEFAULT 1,
+    couple_id     INTEGER,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS couples (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    invite_code TEXT NOT NULL UNIQUE,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS locations (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    name           TEXT NOT NULL,
+    type           TEXT NOT NULL DEFAULT 'other',
+    address        TEXT NOT NULL DEFAULT '',
+    lat            REAL,
+    lng            REAL,
+    description    TEXT DEFAULT '',
+    price_range    TEXT DEFAULT '',
+    tags           TEXT DEFAULT '[]',
+    photo_url      TEXT DEFAULT '',
+    hours          TEXT DEFAULT '',
+    phone          TEXT DEFAULT '',
+    website        TEXT DEFAULT '',
+    region         TEXT DEFAULT 'Denver / Castle Rock, CO',
+    setting        TEXT DEFAULT 'indoor',            -- indoor | outdoor | mixed
+    -- Partner-CRM fields (internal only, never sent to the public site)
+    contact_name   TEXT DEFAULT '',
+    contact_email  TEXT DEFAULT '',
+    contact_phone  TEXT DEFAULT '',
+    deal_terms     TEXT DEFAULT '',
+    internal_notes TEXT DEFAULT '',
+    created_at     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS packages (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    title          TEXT NOT NULL,
+    category       TEXT NOT NULL DEFAULT 'romantic',
+    tagline        TEXT DEFAULT '',
+    description    TEXT DEFAULT '',
+    cost_estimate  TEXT DEFAULT '',
+    duration       TEXT DEFAULT '',
+    duration_hours REAL,
+    image_url      TEXT DEFAULT '',
+    video_url      TEXT DEFAULT '',                  -- <=30s reel clip (influencer / stock / AI)
+    timeline       TEXT DEFAULT '[]',
+    prep           TEXT DEFAULT '[]',
+    seasons        TEXT DEFAULT '[]',                -- ["spring","summer","fall","winter"]
+    setting        TEXT DEFAULT 'mixed',
+    region         TEXT DEFAULT 'Denver / Castle Rock, CO',
+    author_id      INTEGER,
+    published      INTEGER DEFAULT 0,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS saves (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    couple_id  INTEGER,
+    package_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+SEED_USERS = [
+    # (name, email, password, role) — change these passwords after first login
+    ("Chris Stitt", "cstitt20@gmail.com", "knight2026", "admin"),
+    ("Demo Designer", "designer@dateknight.app", "designer2026", "designer"),
+]
+
+
+def migrate_sandbox(conn):
+    """Copy venues and packages from the old Sandbox MVP database."""
+    if not os.path.isfile(SANDBOX_DB):
+        return False
+    old = sqlite3.connect(SANDBOX_DB)
+    old.row_factory = sqlite3.Row
+    now = datetime.utcnow().isoformat()
+
+    id_map = {}
+    for r in old.execute("SELECT * FROM locations"):
+        cur = conn.execute(
+            """INSERT INTO locations
+               (name,type,address,lat,lng,description,price_range,tags,photo_url,
+                hours,phone,website,setting,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                r["name"], r["type"], r["address"], r["lat"], r["lng"],
+                r["description"], r["price_range"], r["tags"], r["photo_url"],
+                r["hours"], r["phone"], r["website"],
+                "outdoor" if r["type"] in ("park", "garden") else "indoor",
+                r["created_at"] or now,
+            ),
+        )
+        id_map[r["id"]] = cur.lastrowid
+
+    for r in old.execute("SELECT * FROM packages"):
+        try:
+            timeline = json.loads(r["timeline"] or "[]")
+        except json.JSONDecodeError:
+            timeline = []
+        for step in timeline:
+            step["location_id"] = id_map.get(step.get("location_id"))
+        conn.execute(
+            """INSERT INTO packages
+               (title,category,tagline,description,cost_estimate,duration,image_url,
+                timeline,published,author_id,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                r["title"], r["category"], r["tagline"], r["description"],
+                r["cost_estimate"], r["duration"], r["image_url"],
+                json.dumps(timeline), r["published"], 1,
+                r["created_at"] or now, r["updated_at"] or now,
+            ),
+        )
+    old.close()
+    return True
+
+
+def init_db():
+    now = datetime.utcnow().isoformat()
+    with sqlite3.connect(DB) as conn:
+        conn.executescript(SCHEMA)
+
+        # Lightweight migrations for databases created before a column existed
+        pkg_cols = [r[1] for r in conn.execute("PRAGMA table_info(packages)")]
+        if "video_url" not in pkg_cols:
+            conn.execute("ALTER TABLE packages ADD COLUMN video_url TEXT DEFAULT ''")
+
+        if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+            for name, email, pw, role in SEED_USERS:
+                conn.execute(
+                    "INSERT INTO users (name,email,password_hash,role,created_at) VALUES (?,?,?,?,?)",
+                    (name, email, generate_password_hash(pw), role, now),
+                )
+            print("Seeded users:")
+            for name, email, pw, role in SEED_USERS:
+                print(f"  {role:9} {email}  /  {pw}")
+
+        if conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0:
+            if migrate_sandbox(conn):
+                print("Migrated venues + packages from Sandbox MVP.")
+            else:
+                print("Sandbox DB not found — starting with an empty venue list.")
+
+    print(f"DB ready: {DB}")
+
+
+if __name__ == "__main__":
+    init_db()

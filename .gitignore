@@ -1,0 +1,6 @@
+.env
+.secret_key
+*.db
+*.db-shm
+*.db-wal
+__pycache__/

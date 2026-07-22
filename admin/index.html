@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Date Knight — Designer Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet" />
+  <base href="/admin/" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="admin.css" />
+</head>
+<body>
+
+<!-- ── Login overlay ── -->
+<div id="login-overlay" class="login-overlay">
+  <div class="login-card">
+    <div class="login-logo">
+      <svg viewBox="0 0 45 45" class="knight-mark" aria-hidden="true">
+        <path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="currentColor"/>
+        <path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="currentColor"/>
+      </svg>
+    </div>
+    <h1 class="login-title">Date Knight</h1>
+    <p class="login-sub">Designer Portal — sign in to continue</p>
+    <form id="login-form" onsubmit="Admin.doLogin(event)">
+      <input type="email" id="login-email" class="field-input" placeholder="Email" required autocomplete="email" />
+      <input type="password" id="login-password" class="field-input" placeholder="Password" required autocomplete="current-password" />
+      <button type="submit" class="btn-primary login-btn">Sign In</button>
+      <p id="login-error" class="login-error"></p>
+    </form>
+  </div>
+</div>
+
+<!-- ── Sidebar ── -->
+<aside class="sidebar">
+  <div class="sidebar-brand">
+    <svg viewBox="0 0 45 45" class="knight-mark sidebar-knight" aria-hidden="true">
+      <path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="currentColor"/>
+      <path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="currentColor"/>
+    </svg>
+    <div class="sidebar-brand-text">
+      <span class="sidebar-title">Date Knight</span>
+      <span class="sidebar-sub">Designer Portal</span>
+    </div>
+  </div>
+
+  <nav class="sidebar-nav">
+    <button class="nav-item active" data-tab="locations" onclick="Admin.switchTab('locations')">
+      <span class="nav-icon">📍</span>
+      <span class="nav-label">Venues</span>
+      <span class="nav-count" id="nav-loc-count"></span>
+    </button>
+    <button class="nav-item" data-tab="builder" onclick="Admin.switchTab('builder')">
+      <span class="nav-icon">🗓</span>
+      <span class="nav-label">Package Designer</span>
+    </button>
+    <button class="nav-item" data-tab="packages" onclick="Admin.switchTab('packages')">
+      <span class="nav-icon">📦</span>
+      <span class="nav-label">Packages</span>
+      <span class="nav-count" id="nav-pkg-count"></span>
+    </button>
+    <button class="nav-item" data-tab="users" onclick="Admin.switchTab('users')" id="nav-users" style="display:none">
+      <span class="nav-icon">👥</span>
+      <span class="nav-label">Team</span>
+    </button>
+  </nav>
+
+  <div class="sidebar-footer">
+    <div class="sidebar-user" id="sidebar-user"></div>
+    <a href="/" target="_blank" class="sidebar-link"><span>↗</span> View Customer Site</a>
+    <button class="sidebar-link sidebar-logout" onclick="Admin.doLogout()">Sign Out</button>
+  </div>
+</aside>
+
+<!-- ── Main ── -->
+<main class="main">
+
+  <!-- TAB: VENUES -->
+  <div id="tab-locations" class="tab-panel active">
+    <div class="page-header">
+      <div class="page-header-left">
+        <h1 class="page-title">Venue Database</h1>
+        <p class="page-desc">Restaurants, parks, bars, and venues — with partner contact info — available for building date packages.</p>
+      </div>
+      <button class="btn-primary" onclick="Admin.openLocationModal()"><span>+</span> Add Venue</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="loc-search" class="search-input" placeholder="Search by name, address…" oninput="Admin.filterLocations()" />
+      </div>
+      <select id="loc-type-filter" class="select-input" onchange="Admin.filterLocations()">
+        <option value="">All types</option>
+      </select>
+      <span id="loc-count" class="result-count"></span>
+    </div>
+
+    <div id="location-grid" class="location-grid"></div>
+  </div>
+
+  <!-- TAB: PACKAGE DESIGNER -->
+  <div id="tab-builder" class="tab-panel builder-panel">
+    <aside class="library-sidebar">
+      <div class="library-top">
+        <h2 class="library-heading">Venues</h2>
+        <p class="library-hint">Drag any venue into the timeline →</p>
+        <div class="search-wrap" style="margin-top:10px">
+          <span class="search-icon">⌕</span>
+          <input type="text" id="lib-search" class="search-input" placeholder="Search…" oninput="Admin.filterLibrary()" />
+        </div>
+        <select id="lib-type-filter" class="select-input" style="margin-top:8px;width:100%" onchange="Admin.filterLibrary()">
+          <option value="">All types</option>
+        </select>
+      </div>
+      <div id="library-list" class="library-list"><p class="empty-state">Loading…</p></div>
+    </aside>
+
+    <div class="builder-body">
+      <div class="builder-form-card">
+        <div class="builder-form-header">
+          <div>
+            <h2 class="card-title" id="builder-heading">New Package</h2>
+            <p class="card-desc">Fill in the details, build the timeline below, then publish.</p>
+          </div>
+          <div class="builder-actions">
+            <button class="btn-ghost" onclick="Admin.resetBuilder()">Clear</button>
+            <button class="btn-outline" onclick="Admin.openAiDraft()">✨ AI Draft</button>
+            <button class="btn-outline" onclick="Admin.savePackage(false)">Save Draft</button>
+            <button class="btn-primary" onclick="Admin.savePackage(true)">Publish ↗</button>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field span-2">
+            <label class="field-label">Package Title <span class="required">*</span></label>
+            <input type="text" id="pkg-title" class="field-input" placeholder="e.g. Sunset at Red Rocks & Dinner in Morrison" />
+          </div>
+          <div class="field">
+            <label class="field-label">Category <span class="required">*</span></label>
+            <select id="pkg-category" class="field-input">
+              <option value="romantic">🌹 Romantic</option>
+              <option value="fancy">✨ Fancy</option>
+              <option value="adventure">🧗 Adventure</option>
+              <option value="day-trip">🚗 Day Trip</option>
+              <option value="kid-friendly">🎠 Kid Friendly</option>
+              <option value="free">💚 Free</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label">Setting</label>
+            <select id="pkg-setting" class="field-input">
+              <option value="mixed">Indoor + Outdoor</option>
+              <option value="indoor">Indoor</option>
+              <option value="outdoor">Outdoor</option>
+            </select>
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Tagline <span class="field-hint">— one line that sells the vibe</span></label>
+            <input type="text" id="pkg-tagline" class="field-input" placeholder="e.g. Colorado's most dramatic backdrop at golden hour" />
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Description</label>
+            <textarea id="pkg-description" class="field-input field-textarea" rows="3" placeholder="Longer description shown on the detail page…"></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label">Estimated Cost</label>
+            <input type="text" id="pkg-cost" class="field-input" placeholder="e.g. $60–$100" />
+            <span class="suggest-hint" id="cost-suggest" style="display:none"></span>
+          </div>
+          <div class="field">
+            <label class="field-label">Duration</label>
+            <input type="text" id="pkg-duration" class="field-input" placeholder="e.g. 4 hrs" />
+            <span class="suggest-hint" id="duration-suggest" style="display:none"></span>
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Seasons <span class="field-hint">— when this package shines (leave all unchecked for year-round)</span></label>
+            <div class="season-checks" id="pkg-seasons">
+              <label><input type="checkbox" value="spring" /> 🌸 Spring</label>
+              <label><input type="checkbox" value="summer" /> ☀️ Summer</label>
+              <label><input type="checkbox" value="fall" /> 🍂 Fall</label>
+              <label><input type="checkbox" value="winter" /> ❄️ Winter</label>
+            </div>
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Before You Go <span class="field-hint">— prep checklist, one item per line</span></label>
+            <textarea id="pkg-prep" class="field-input field-textarea" rows="3" placeholder="Make a reservation at least a week ahead&#10;Wear sturdy shoes&#10;Bring a blanket"></textarea>
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Cover Image URL <span class="field-hint">— fallback when no video is set</span></label>
+            <input type="text" id="pkg-image" class="field-input" placeholder="https://…" />
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Featured Reel Video URL <span class="field-hint">— direct .mp4 link, <b>30 seconds max</b>. A clip from a partner influencer (or stock/AI) that captures the feeling of this date; plays in the homepage showcase.</span></label>
+            <input type="text" id="pkg-video" class="field-input" placeholder="https://…/clip.mp4" onblur="Admin.checkVideoLength()" />
+            <span class="suggest-hint" id="video-check" style="display:none"></span>
+          </div>
+        </div>
+        <input type="hidden" id="pkg-editing-id" value="" />
+      </div>
+
+      <div class="timeline-card">
+        <div class="timeline-card-header">
+          <div>
+            <h3 class="card-title">Date Timeline</h3>
+            <p class="card-desc">Drag venues from the left panel and drop them here. Reorder by dragging the handle.</p>
+          </div>
+        </div>
+        <div id="timeline-drop-zone" class="drop-zone"
+             ondragover="event.preventDefault(); event.currentTarget.classList.add('drag-over')"
+             ondragleave="event.currentTarget.classList.remove('drag-over')"
+             ondrop="Admin.handleLibraryDrop(event)">
+          <div id="drop-placeholder" class="drop-placeholder">
+            <div class="drop-placeholder-icon">📍</div>
+            <div class="drop-placeholder-text">Drag a venue here to start</div>
+            <div class="drop-placeholder-sub">You can reorder stops after dropping them</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB: PACKAGES -->
+  <div id="tab-packages" class="tab-panel">
+    <div class="page-header">
+      <div class="page-header-left">
+        <h1 class="page-title">Packages</h1>
+        <p class="page-desc">Manage published and draft date packages.</p>
+      </div>
+      <button class="btn-primary" onclick="Admin.switchTab('builder'); Admin.resetBuilder()"><span>+</span> New Package</button>
+    </div>
+    <div id="packages-list" class="packages-list"></div>
+  </div>
+
+  <!-- TAB: TEAM (admin only) -->
+  <div id="tab-users" class="tab-panel">
+    <div class="page-header">
+      <div class="page-header-left">
+        <h1 class="page-title">Team</h1>
+        <p class="page-desc">Designers, salespeople, and influencers with access to this portal — plus customer accounts.</p>
+      </div>
+      <button class="btn-primary" onclick="Admin.openUserModal()"><span>+</span> Add Team Member</button>
+    </div>
+    <div id="users-list" class="users-list"></div>
+  </div>
+
+</main>
+
+<!-- ── Venue modal ── -->
+<div id="location-modal" class="modal-overlay" onclick="if(event.target===this)Admin.closeLocationModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="modal-title">Add Venue</h2>
+        <p class="modal-sub">Fill in the details. The pin sets automatically from the address, or click the map.</p>
+      </div>
+      <button class="modal-close" onclick="Admin.closeLocationModal()">✕</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="modal-layout">
+        <div class="modal-form">
+          <div class="field">
+            <label class="field-label">Name <span class="required">*</span></label>
+            <input type="text" id="loc-name" class="field-input" placeholder="e.g. Williams & Graham" />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label">Type <span class="required">*</span></label>
+              <select id="loc-type" class="field-input">
+                <option value="restaurant">🍽 Restaurant</option>
+                <option value="bar">🍸 Bar / Lounge</option>
+                <option value="park">🏔 Park / Trail</option>
+                <option value="venue">🎭 Venue</option>
+                <option value="museum">🖼 Museum / Gallery</option>
+                <option value="garden">🌿 Garden / Nature</option>
+                <option value="shop">🛍 Shop / Market</option>
+                <option value="landmark">🏛 Landmark</option>
+                <option value="activity">🎳 Activity</option>
+                <option value="other">📍 Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label">Price Range</label>
+              <select id="loc-price" class="field-input">
+                <option value="Free">Free</option>
+                <option value="$">$ — under $15/person</option>
+                <option value="$$" selected>$$ — $15–$35</option>
+                <option value="$$$">$$$ — $35–$75</option>
+                <option value="$$$$">$$$$ — $75+</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label">Address</label>
+            <div class="field-row" style="gap:8px">
+              <input type="text" id="loc-address" class="field-input" style="flex:1" placeholder="123 Main St, Denver, CO 80202" onblur="Admin.autoGeocode()" />
+              <button class="btn-outline btn-sm" onclick="Admin.autoGeocode(true)" title="Look up map pin from address">📍 Pin</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label">Latitude</label>
+              <input type="number" id="loc-lat" class="field-input" step="0.000001" placeholder="39.7392" />
+            </div>
+            <div class="field">
+              <label class="field-label">Longitude</label>
+              <input type="number" id="loc-lng" class="field-input" step="0.000001" placeholder="-104.9903" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label">Setting</label>
+              <select id="loc-setting" class="field-input">
+                <option value="indoor">Indoor</option>
+                <option value="outdoor">Outdoor</option>
+                <option value="mixed">Mixed</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label">Region</label>
+              <input type="text" id="loc-region" class="field-input" value="Denver / Castle Rock, CO" />
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label">Description</label>
+            <textarea id="loc-description" class="field-input field-textarea" rows="3" placeholder="What makes this place great for a date?"></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label">Hours</label>
+            <input type="text" id="loc-hours" class="field-input" placeholder="Mon–Sat 5–11 PM" />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label">Phone</label>
+              <input type="text" id="loc-phone" class="field-input" placeholder="(303) 555-0100" />
+            </div>
+            <div class="field">
+              <label class="field-label">Website</label>
+              <input type="text" id="loc-website" class="field-input" placeholder="https://…" />
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label">Tags <span class="field-hint">— comma separated</span></label>
+            <input type="text" id="loc-tags" class="field-input" placeholder="romantic, downtown, wine, upscale" />
+          </div>
+          <div class="field">
+            <label class="field-label">Photo URL</label>
+            <input type="text" id="loc-photo" class="field-input" placeholder="https://…" />
+          </div>
+
+          <div class="crm-section">
+            <div class="crm-heading">🤝 Partner Relationship <span class="field-hint">— internal only, never shown to customers</span></div>
+            <div class="field-row">
+              <div class="field">
+                <label class="field-label">Contact Person</label>
+                <input type="text" id="loc-contact-name" class="field-input" placeholder="Manager / owner name" />
+              </div>
+              <div class="field">
+                <label class="field-label">Contact Phone</label>
+                <input type="text" id="loc-contact-phone" class="field-input" placeholder="(303) 555-0100" />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">Contact Email</label>
+              <input type="text" id="loc-contact-email" class="field-input" placeholder="manager@venue.com" />
+            </div>
+            <div class="field">
+              <label class="field-label">Deal / Discount Terms</label>
+              <input type="text" id="loc-deal" class="field-input" placeholder="e.g. 10% off for Date Knight members, referral fee…" />
+            </div>
+            <div class="field">
+              <label class="field-label">Internal Notes</label>
+              <textarea id="loc-notes" class="field-input field-textarea" rows="2" placeholder="Relationship history, who to talk to, follow-ups…"></textarea>
+            </div>
+          </div>
+
+          <input type="hidden" id="loc-editing-id" value="" />
+        </div>
+
+        <div class="modal-map-col">
+          <div class="map-label">Click to place pin</div>
+          <div id="location-map" class="location-map"></div>
+          <p class="map-caption">Clicking the map sets the latitude &amp; longitude automatically.</p>
+          <button class="ai-btn" id="ai-complete-btn" onclick="Admin.aiComplete()">✨ Complete with AI</button>
+          <div id="ai-pitch" class="ai-pitch" style="display:none"></div>
+          <div id="ai-photo-section" style="display:none">
+            <div class="ai-section-label">Photo Library</div>
+            <div id="ai-photo-grid" class="ai-photo-grid"></div>
+          </div>
+          <button class="ai-btn ai-btn-outline" id="ai-dive-btn" onclick="Admin.deepDive()" style="display:none">🔍 Give Me More</button>
+          <div id="ai-dive-panel" class="ai-dive-panel" style="display:none"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn-ghost" onclick="Admin.closeLocationModal()">Cancel</button>
+      <button class="btn-primary" onclick="Admin.saveLocation()">Save Venue</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── User modal ── -->
+<div id="user-modal" class="modal-overlay" onclick="if(event.target===this)Admin.closeUserModal()">
+  <div class="modal modal-narrow">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="user-modal-title">Add Team Member</h2>
+        <p class="modal-sub">Designers can manage venues and build packages. Admins can also manage the team.</p>
+      </div>
+      <button class="modal-close" onclick="Admin.closeUserModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label">Name <span class="required">*</span></label>
+        <input type="text" id="user-name" class="field-input" placeholder="Full name" />
+      </div>
+      <div class="field">
+        <label class="field-label">Email <span class="required">*</span></label>
+        <input type="email" id="user-email" class="field-input" placeholder="name@example.com" />
+      </div>
+      <div class="field">
+        <label class="field-label" id="user-password-label">Password <span class="required">*</span></label>
+        <input type="text" id="user-password" class="field-input" placeholder="Temporary password (6+ chars)" />
+      </div>
+      <div class="field">
+        <label class="field-label">Role</label>
+        <select id="user-role" class="field-input">
+          <option value="designer">Designer — venues & packages</option>
+          <option value="admin">Admin — everything</option>
+        </select>
+      </div>
+      <input type="hidden" id="user-editing-id" value="" />
+    </div>
+    <div class="modal-footer">
+      <button class="btn-ghost" onclick="Admin.closeUserModal()">Cancel</button>
+      <button class="btn-primary" onclick="Admin.saveUser()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── AI draft modal ── -->
+<div id="ai-draft-modal" class="modal-overlay" onclick="if(event.target===this)Admin.closeAiDraft()">
+  <div class="modal modal-narrow">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title">✨ AI Draft Package</h2>
+        <p class="modal-sub">Best for the Free category — paid packages are curated B2B inventory, but this works as a starting point for any draft.</p>
+      </div>
+      <button class="modal-close" onclick="Admin.closeAiDraft()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label">Category</label>
+        <select id="draft-category" class="field-input">
+          <option value="free" selected>💚 Free</option>
+          <option value="romantic">🌹 Romantic</option>
+          <option value="fancy">✨ Fancy</option>
+          <option value="adventure">🧗 Adventure</option>
+          <option value="day-trip">🚗 Day Trip</option>
+          <option value="kid-friendly">🎠 Kid Friendly</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field-label">Budget target <span class="field-hint">— optional</span></label>
+        <input type="text" id="draft-budget" class="field-input" placeholder="e.g. under $50" />
+      </div>
+      <div class="field">
+        <label class="field-label">Vibe / notes <span class="field-hint">— optional</span></label>
+        <textarea id="draft-vibe" class="field-input field-textarea" rows="2" placeholder="e.g. cozy winter evening, first date, low pressure"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-ghost" onclick="Admin.closeAiDraft()">Cancel</button>
+      <button class="btn-primary" id="draft-go-btn" onclick="Admin.runAiDraft()">Draft It</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>
