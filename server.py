@@ -648,6 +648,78 @@ def delete_package(pkg_id):
     return jsonify({"ok": True})
 
 
+# ── Uploads (reel clips) ─────────────────────────────────────────────────────
+
+UPLOAD_DIR = os.path.join(BASE, "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+ALLOWED_VIDEO_EXT = {".mp4", ".webm", ".mov", ".m4v"}
+MAX_UPLOAD_MB = 80
+
+
+@app.route("/api/upload", methods=["POST"])
+@require_staff
+def upload_video():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"error": "No file provided"}), 400
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in ALLOWED_VIDEO_EXT:
+        return jsonify({"error": f"Unsupported type {ext} — use .mp4, .webm, .mov"}), 400
+    if request.content_length and request.content_length > MAX_UPLOAD_MB * 1024 * 1024:
+        return jsonify({"error": f"File too large — {MAX_UPLOAD_MB}MB max"}), 413
+    name = f"reel_{secrets.token_hex(8)}{ext}"
+    f.save(os.path.join(UPLOAD_DIR, name))
+    return jsonify({"url": f"/uploads/{name}"}), 201
+
+
+# ── Dashboard stats ──────────────────────────────────────────────────────────
+
+@app.route("/api/stats", methods=["GET"])
+@require_staff
+def stats():
+    with db() as conn:
+        one = lambda q, *a: conn.execute(q, a).fetchone()[0]
+        data = {
+            "venues":      one("SELECT COUNT(*) FROM locations"),
+            "venues_with_partner": one("SELECT COUNT(*) FROM locations WHERE contact_name != ''"),
+            "packages":    one("SELECT COUNT(*) FROM packages"),
+            "published":   one("SELECT COUNT(*) FROM packages WHERE published=1"),
+            "drafts":      one("SELECT COUNT(*) FROM packages WHERE published=0"),
+            "team":        one("SELECT COUNT(*) FROM users WHERE role IN ('admin','designer') AND active=1"),
+            "customers":   one("SELECT COUNT(*) FROM users WHERE role='customer'"),
+            "couples":     one("SELECT COUNT(*) FROM couples"),
+            "saves_total": one("SELECT COUNT(*) FROM saves"),
+        }
+        data["top_saved"] = [
+            {"title": r["title"], "saves": r["n"], "id": r["id"]}
+            for r in conn.execute(
+                """SELECT p.id, p.title, COUNT(s.id) AS n FROM packages p
+                   JOIN saves s ON s.package_id = p.id
+                   GROUP BY p.id ORDER BY n DESC LIMIT 5""")
+        ]
+        data["missing_video"] = [
+            {"id": r["id"], "title": r["title"]}
+            for r in conn.execute(
+                "SELECT id, title FROM packages WHERE published=1 AND (video_url IS NULL OR video_url='') ORDER BY title")
+        ]
+        data["drafts_list"] = [
+            {"id": r["id"], "title": r["title"], "author": r["author"], "updated_at": r["updated_at"]}
+            for r in conn.execute(
+                """SELECT p.id, p.title, p.updated_at, COALESCE(u.name,'—') AS author
+                   FROM packages p LEFT JOIN users u ON u.id = p.author_id
+                   WHERE p.published=0 ORDER BY p.updated_at DESC""")
+        ]
+        data["recent"] = [
+            {"id": r["id"], "title": r["title"], "author": r["author"],
+             "published": r["published"], "updated_at": r["updated_at"]}
+            for r in conn.execute(
+                """SELECT p.id, p.title, p.published, p.updated_at, COALESCE(u.name,'—') AS author
+                   FROM packages p LEFT JOIN users u ON u.id = p.author_id
+                   ORDER BY p.updated_at DESC LIMIT 6""")
+        ]
+    return jsonify(data)
+
+
 # ── Geocoding ────────────────────────────────────────────────────────────────
 
 @app.route("/api/geocode", methods=["GET"])

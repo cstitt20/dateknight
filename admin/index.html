@@ -46,7 +46,11 @@
   </div>
 
   <nav class="sidebar-nav">
-    <button class="nav-item active" data-tab="locations" onclick="Admin.switchTab('locations')">
+    <button class="nav-item active" data-tab="dashboard" onclick="Admin.switchTab('dashboard')">
+      <span class="nav-icon">📊</span>
+      <span class="nav-label">Dashboard</span>
+    </button>
+    <button class="nav-item" data-tab="locations" onclick="Admin.switchTab('locations')">
       <span class="nav-icon">📍</span>
       <span class="nav-label">Venues</span>
       <span class="nav-count" id="nav-loc-count"></span>
@@ -76,8 +80,34 @@
 <!-- ── Main ── -->
 <main class="main">
 
+  <!-- TAB: DASHBOARD -->
+  <div id="tab-dashboard" class="tab-panel active">
+    <div class="page-header">
+      <div class="page-header-left">
+        <h1 class="page-title">Dashboard</h1>
+        <p class="page-desc" id="dash-greeting">Here's where Date Knight stands.</p>
+      </div>
+      <button class="btn-primary" onclick="Admin.switchTab('builder'); Admin.resetBuilder()"><span>+</span> New Package</button>
+    </div>
+    <div id="dash-stats" class="dash-stats"></div>
+    <div class="dash-columns">
+      <div class="dash-card">
+        <h3 class="dash-card-title">⚠️ Needs Attention</h3>
+        <div id="dash-attention"></div>
+      </div>
+      <div class="dash-card">
+        <h3 class="dash-card-title">♥ Most Saved by Couples</h3>
+        <div id="dash-top-saved"></div>
+      </div>
+      <div class="dash-card">
+        <h3 class="dash-card-title">🕐 Recently Updated</h3>
+        <div id="dash-recent"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- TAB: VENUES -->
-  <div id="tab-locations" class="tab-panel active">
+  <div id="tab-locations" class="tab-panel">
     <div class="page-header">
       <div class="page-header-left">
         <h1 class="page-title">Venue Database</h1>
@@ -127,6 +157,7 @@
           <div class="builder-actions">
             <button class="btn-ghost" onclick="Admin.resetBuilder()">Clear</button>
             <button class="btn-outline" onclick="Admin.openAiDraft()">✨ AI Draft</button>
+            <button class="btn-outline" onclick="Admin.openPreview()">👁 Preview</button>
             <button class="btn-outline" onclick="Admin.savePackage(false)">Save Draft</button>
             <button class="btn-primary" onclick="Admin.savePackage(true)">Publish ↗</button>
           </div>
@@ -192,8 +223,12 @@
             <input type="text" id="pkg-image" class="field-input" placeholder="https://…" />
           </div>
           <div class="field span-2">
-            <label class="field-label">Featured Reel Video URL <span class="field-hint">— direct .mp4 link, <b>30 seconds max</b>. A clip from a partner influencer (or stock/AI) that captures the feeling of this date; plays in the homepage showcase.</span></label>
-            <input type="text" id="pkg-video" class="field-input" placeholder="https://…/clip.mp4" onblur="Admin.checkVideoLength()" />
+            <label class="field-label">Featured Reel Video <span class="field-hint">— <b>30 seconds max</b>. A clip from a partner influencer (or stock/AI) that captures the feeling of this date; plays in the homepage showcase.</span></label>
+            <div class="field-row" style="gap:8px">
+              <input type="text" id="pkg-video" class="field-input" style="flex:1" placeholder="https://…/clip.mp4 — or upload →" onblur="Admin.checkVideoLength()" />
+              <button class="btn-outline btn-sm" onclick="document.getElementById('pkg-video-file').click()">⬆ Upload</button>
+              <input type="file" id="pkg-video-file" accept="video/mp4,video/webm,video/quicktime" style="display:none" onchange="Admin.uploadVideo(this)" />
+            </div>
             <span class="suggest-hint" id="video-check" style="display:none"></span>
           </div>
         </div>
@@ -475,6 +510,24 @@
     <div class="modal-footer">
       <button class="btn-ghost" onclick="Admin.closeAiDraft()">Cancel</button>
       <button class="btn-primary" id="draft-go-btn" onclick="Admin.runAiDraft()">Draft It</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Customer preview modal ── -->
+<div id="preview-modal" class="modal-overlay" onclick="if(event.target===this)Admin.closePreview()">
+  <div class="modal modal-preview">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title">👁 Customer Preview</h2>
+        <p class="modal-sub">How this package will look on the homepage reel and the detail timeline.</p>
+      </div>
+      <button class="modal-close" onclick="Admin.closePreview()">✕</button>
+    </div>
+    <div class="modal-body" id="preview-body"></div>
+    <div class="modal-footer">
+      <button class="btn-ghost" onclick="Admin.closePreview()">Close</button>
+      <button class="btn-primary" onclick="Admin.closePreview(); Admin.savePackage(true)">Looks Good — Publish ↗</button>
     </div>
   </div>
 </div>

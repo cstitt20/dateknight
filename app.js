@@ -363,6 +363,7 @@ const App = (() => {
           <div class="timeline-step-title">${esc(loc?.name || "Stop")}</div>
           ${loc?.address ? `<div class="timeline-step-addr">📍 ${esc(loc.address)} ${navLinks(loc)}</div>` : ""}
           <div class="timeline-step-detail">${esc(step.notes || "")}</div>
+          ${step.booking_url ? `<a class="book-link" href="${esc(step.booking_url)}" target="_blank" rel="noopener">🎟 Reserve / get tickets</a>` : ""}
           ${loc?.hours ? `<div class="timeline-step-hours">🕐 ${esc(loc.hours)}</div>` : ""}
         </div>
       </div>`;

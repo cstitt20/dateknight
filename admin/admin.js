@@ -74,6 +74,7 @@ const Admin = (() => {
     const badge = document.getElementById("sidebar-user");
     badge.innerHTML = `<span class="user-dot"></span> ${esc(me.name)} <span class="user-role">${esc(me.role)}</span>`;
     document.getElementById("nav-users").style.display = me.role === "admin" ? "" : "none";
+    loadDashboard();
     loadTypes().then(loadLocations);
   }
 
@@ -84,9 +85,59 @@ const Admin = (() => {
     document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
     document.getElementById("tab-" + name).classList.add("active");
     document.querySelector(`[data-tab="${name}"]`).classList.add("active");
+    if (name === "dashboard") loadDashboard();
     if (name === "builder")  renderLibrary();
     if (name === "packages") loadPackagesTab();
     if (name === "users")    loadUsersTab();
+  }
+
+  // ── Dashboard ─────────────────────────────────────────────────────────────
+
+  async function loadDashboard() {
+    const s = await api("/stats");
+    document.getElementById("dash-greeting").textContent =
+      `Welcome back, ${me.name.split(" ")[0]} — here's where Date Knight stands.`;
+
+    document.getElementById("dash-stats").innerHTML = [
+      { n: s.published,   label: "Live Packages",  icon: "📦" },
+      { n: s.drafts,      label: "Drafts",         icon: "📝" },
+      { n: s.venues,      label: "Venues",         icon: "📍" },
+      { n: s.venues_with_partner, label: "Partner Venues", icon: "🤝" },
+      { n: s.customers,   label: "Customers",      icon: "👤" },
+      { n: s.couples,     label: "Couples",        icon: "💑" },
+      { n: s.saves_total, label: "Dates Saved",    icon: "♥" },
+      { n: s.team,        label: "Team",           icon: "🛡" },
+    ].map(c => `
+      <div class="stat-card">
+        <span class="stat-icon">${c.icon}</span>
+        <span class="stat-n">${c.n}</span>
+        <span class="stat-label">${c.label}</span>
+      </div>`).join("");
+
+    const attention = [];
+    s.missing_video.forEach(p => attention.push(
+      `<button class="dash-row" onclick="Admin.editPackage(${p.id})">
+         <span class="dash-flag">🎬</span><span class="dash-row-main">${esc(p.title)}</span>
+         <span class="dash-row-sub">published, no reel clip</span></button>`));
+    s.drafts_list.forEach(p => attention.push(
+      `<button class="dash-row" onclick="Admin.editPackage(${p.id})">
+         <span class="dash-flag">📝</span><span class="dash-row-main">${esc(p.title)}</span>
+         <span class="dash-row-sub">draft · ${esc(p.author)}</span></button>`));
+    document.getElementById("dash-attention").innerHTML =
+      attention.length ? attention.join("") : `<p class="dash-empty">All clear — every live package has a reel and nothing's stuck in drafts. 🏆</p>`;
+
+    document.getElementById("dash-top-saved").innerHTML = s.top_saved.length
+      ? s.top_saved.map((p, i) => `
+        <button class="dash-row" onclick="Admin.editPackage(${p.id})">
+          <span class="dash-rank">#${i + 1}</span><span class="dash-row-main">${esc(p.title)}</span>
+          <span class="dash-row-sub">♥ ${p.saves}</span></button>`).join("")
+      : `<p class="dash-empty">No saves yet — they'll show up as couples start hearting dates.</p>`;
+
+    document.getElementById("dash-recent").innerHTML = s.recent.map(p => `
+      <button class="dash-row" onclick="Admin.editPackage(${p.id})">
+        <span class="dash-flag">${p.published ? "🟢" : "⚪"}</span>
+        <span class="dash-row-main">${esc(p.title)}</span>
+        <span class="dash-row-sub">${esc(p.author)} · ${(p.updated_at || "").slice(0, 10)}</span></button>`).join("");
   }
 
   // ── Location types ────────────────────────────────────────────────────────
@@ -452,7 +503,7 @@ const Admin = (() => {
     const locId = parseInt(e.dataTransfer.getData("text/plain"));
     const loc   = allLocations.find(l => l.id === locId);
     if (!loc) return;
-    timeline.push({ location: loc, time: suggestTime(), notes: "" });
+    timeline.push({ location: loc, time: suggestTime(), notes: "", booking_url: "" });
     renderTimeline();
   }
 
@@ -523,8 +574,10 @@ const Admin = (() => {
       if (!timeline[i]) return;
       const t = el.querySelector(".tl-time");
       const n = el.querySelector(".tl-notes");
+      const b = el.querySelector(".tl-book");
       if (t) timeline[i].time  = t.value;
       if (n) timeline[i].notes = n.value;
+      if (b) timeline[i].booking_url = b.value.trim();
     });
   }
 
@@ -601,6 +654,7 @@ const Admin = (() => {
             <input type="text" class="tl-time" placeholder="7:00 PM" value="${esc(step.time)}" />
             <textarea class="tl-notes" placeholder="Notes for this stop…" rows="1">${esc(step.notes)}</textarea>
           </div>
+          <input type="text" class="tl-book" placeholder="🎟 Reservation / tickets URL (optional)" value="${esc(step.booking_url || "")}" />
         </div>
         <button class="tl-remove" onclick="Admin.removeTimelineItem(${i})" title="Remove">✕</button>
       `;
@@ -661,6 +715,7 @@ const Admin = (() => {
         location_id: step.location.id,
         time:  step.time,
         notes: step.notes,
+        booking_url: step.booking_url || "",
       })),
     };
     try {
@@ -715,6 +770,7 @@ const Admin = (() => {
                 { id: step.location_id, name: "Unknown", type: "other" },
       time:  step.time  || "",
       notes: step.notes || "",
+      booking_url: step.booking_url || "",
     }));
     renderTimeline();
   }
@@ -741,6 +797,76 @@ const Admin = (() => {
     };
     v.onerror = () => { out.textContent = "⚠️ Couldn't load that URL as a video — double-check it's a direct .mp4 link."; };
     v.src = url;
+  }
+
+  async function uploadVideo(input) {
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = "";
+    if (file.size > 80 * 1024 * 1024) { toast("File too large — 80MB max", true); return; }
+    const out = document.getElementById("video-check");
+    out.style.display = "block";
+    out.textContent = `Uploading ${file.name} (${(file.size / 1048576).toFixed(1)}MB)…`;
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(API + "/upload", { method: "POST", body: form, credentials: "same-origin" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+      document.getElementById("pkg-video").value = data.url;
+      toast("Clip uploaded ✓");
+      checkVideoLength();
+    } catch (e) {
+      out.textContent = "";
+      out.style.display = "none";
+      toast("Upload failed: " + e.message, true);
+    }
+  }
+
+  // ── Customer preview ──────────────────────────────────────────────────────
+
+  function openPreview() {
+    syncTimelineState();
+    const val = id => document.getElementById(id).value.trim();
+    const catMap = { romantic: "🌹 Romantic", fancy: "✨ Fancy", adventure: "🧗 Adventure",
+                     "day-trip": "🚗 Day Trip", "kid-friendly": "🎠 Kid Friendly", free: "💚 Free" };
+    const video = val("pkg-video");
+    const image = val("pkg-image");
+    const media = video
+      ? `<video class="pv-media" src="${esc(video)}"${image ? ` poster="${esc(image)}"` : ""} autoplay muted loop playsinline></video>`
+      : image ? `<img class="pv-media" src="${esc(image)}" onerror="this.remove()" />` : "";
+    const prep = val("pkg-prep").split("\n").map(s => s.trim()).filter(Boolean);
+
+    document.getElementById("preview-body").innerHTML = `
+      <div class="pv-slide">
+        ${media}
+        <div class="pv-shade"></div>
+        ${video ? `<span class="pv-live">▶ Reel</span>` : ""}
+        <div class="pv-content">
+          <span class="pv-badge">${catMap[document.getElementById("pkg-category").value] || ""}</span>
+          <div class="pv-title">${esc(val("pkg-title") || "Untitled package")}</div>
+          <div class="pv-tagline">${esc(val("pkg-tagline"))}</div>
+          <div class="pv-meta">⏱ ${esc(val("pkg-duration") || "—")} &nbsp; 💰 ${esc(val("pkg-cost") || "—")} &nbsp; 📍 ${timeline.length} stops</div>
+        </div>
+      </div>
+      ${prep.length ? `<div class="pv-section"><b>Before You Go</b><ul>${prep.map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
+      <div class="pv-section"><b>Date Timeline</b>
+        ${timeline.length ? timeline.map((s, i) => `
+          <div class="pv-step">
+            <span class="pv-step-num">${i + 1}</span>
+            <div>
+              <div class="pv-step-title">${esc(s.time || "")} — ${esc(s.location.name)}</div>
+              ${s.notes ? `<div class="pv-step-notes">${esc(s.notes)}</div>` : ""}
+              ${s.booking_url ? `<div class="pv-step-book">🎟 Reserve link attached</div>` : ""}
+            </div>
+          </div>`).join("") : `<p class="dash-empty">No stops yet — drag venues into the timeline.</p>`}
+      </div>`;
+    document.getElementById("preview-modal").classList.add("open");
+  }
+
+  function closePreview() {
+    document.getElementById("preview-modal").classList.remove("open");
+    document.getElementById("preview-body").querySelector("video")?.pause();
   }
 
   // ── AI draft ──────────────────────────────────────────────────────────────
@@ -955,6 +1081,7 @@ const Admin = (() => {
     onLibDragStart, onLibDragEnd, handleLibraryDrop,
     onTlDragStart, onTlDragEnd, onTlDragOver, onTlDrop,
     removeTimelineItem, savePackage, resetBuilder, applySuggestion, checkVideoLength,
+    uploadVideo, openPreview, closePreview,
     editPackage, togglePublish, deletePackage, duplicatePackage,
     aiComplete, selectPhoto, deepDive,
     openAiDraft, closeAiDraft, runAiDraft,

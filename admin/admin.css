@@ -434,6 +434,86 @@ input, select, textarea { font-family: inherit; color: var(--text); }
 .ai-btn-outline .ai-spinner, .ai-loading .ai-spinner { border-color: var(--red-dim); border-top-color: var(--red-bright); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ── Dashboard ── */
+.dash-stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px; margin-bottom: 20px;
+}
+.stat-card {
+  background: var(--bg-card); border: 1px solid var(--border-soft);
+  border-radius: 12px; padding: 16px 14px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.stat-icon { font-size: 16px; }
+.stat-n { font-family: "Montserrat", sans-serif; font-size: 26px; font-weight: 800; }
+.stat-label { font-size: 11.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .8px; }
+
+.dash-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+.dash-card {
+  background: var(--bg-card); border: 1px solid var(--border-soft);
+  border-radius: 12px; padding: 16px;
+}
+.dash-card-title { font-size: 13.5px; font-weight: 700; margin-bottom: 10px; }
+.dash-row {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  background: none; border: none; border-radius: 8px;
+  padding: 8px 8px; text-align: left; color: var(--text);
+}
+.dash-row:hover { background: var(--bg-input); }
+.dash-flag { flex-shrink: 0; }
+.dash-rank { flex-shrink: 0; font-family: "Montserrat", sans-serif; font-weight: 800; color: var(--red-bright); font-size: 13px; }
+.dash-row-main { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-row-sub { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+.dash-empty { font-size: 12.5px; color: var(--text-muted); padding: 6px 4px; }
+
+/* ── Timeline booking input ── */
+.tl-book {
+  width: 100%; margin-top: 6px; padding: 6px 9px;
+  background: var(--bg-input); border: 1px dashed var(--border);
+  border-radius: 7px; font-size: 12px; outline: none; color: var(--text-dim);
+}
+.tl-book:focus { border-color: var(--red); border-style: solid; }
+
+/* ── Customer preview modal ── */
+.modal-preview { max-width: 640px; }
+.pv-slide {
+  position: relative; border-radius: 14px; overflow: hidden;
+  height: 300px; background: linear-gradient(150deg, #8f1020, #2a0810);
+  margin-bottom: 16px;
+}
+.pv-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pv-shade {
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, transparent 35%, rgba(12,8,14,.55) 68%, rgba(10,6,12,.92) 100%);
+}
+.pv-live {
+  position: absolute; top: 12px; left: 14px;
+  font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+  color: #fff; background: rgba(232,17,45,.92); border-radius: 20px; padding: 4px 10px;
+}
+.pv-content { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 20px; color: #fff; }
+.pv-badge {
+  display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 1px;
+  text-transform: uppercase; color: #fff; background: rgba(232,17,45,.92);
+  border-radius: 20px; padding: 4px 11px; margin-bottom: 8px;
+}
+.pv-title { font-family: "Montserrat", sans-serif; font-size: 22px; font-weight: 800; }
+.pv-tagline { font-size: 13px; color: rgba(255,255,255,.85); margin-top: 3px; }
+.pv-meta { font-size: 12px; color: rgba(255,255,255,.7); margin-top: 7px; }
+.pv-section { margin-bottom: 14px; font-size: 13px; color: var(--text-dim); }
+.pv-section > b { display: block; color: var(--text); margin-bottom: 8px; font-size: 13.5px; }
+.pv-section ul { padding-left: 20px; }
+.pv-step { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border-soft); }
+.pv-step:last-child { border-bottom: none; }
+.pv-step-num {
+  flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--red); color: #fff; font-size: 11.5px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.pv-step-title { font-weight: 600; color: var(--text); font-size: 13px; }
+.pv-step-notes { font-size: 12.5px; margin-top: 2px; }
+.pv-step-book { font-size: 11.5px; color: var(--ok); margin-top: 2px; }
+
 /* ── Toast ── */
 .toast {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);

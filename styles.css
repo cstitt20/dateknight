@@ -417,6 +417,13 @@ a { color: var(--red); }
 .nav-links-row a:hover { text-decoration: underline; }
 .timeline-step-detail { font-size: 14px; color: var(--ink-dim); margin-top: 5px; }
 .timeline-step-hours { font-size: 12px; color: var(--ink-faint); margin-top: 5px; }
+.book-link {
+  display: inline-block; margin-top: 8px;
+  font-size: 12.5px; font-weight: 700; text-decoration: none;
+  color: var(--red); background: var(--red-soft);
+  border-radius: 999px; padding: 6px 14px; transition: all .15s;
+}
+.book-link:hover { background: #fbdce1; }
 
 .detail-map-wrap {
   background: var(--card); border: 1px solid var(--line-soft);
