@@ -845,6 +845,12 @@ const Admin = (() => {
     const out = document.getElementById("video-check");
     if (!url) { out.style.display = "none"; return; }
     out.style.display = "block";
+    if (/(instagram\.com|tiktok\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch)/i.test(url)) {
+      out.innerHTML = `⚠️ <b style="color:var(--red-bright)">Social media links can't play here.</b> ` +
+        `Ask the influencer for the raw clip file (standard in partner deals) or download your ` +
+        `own post, then use the <b>⬆ Upload</b> button.`;
+      return;
+    }
     out.textContent = "Checking clip…";
     const v = document.createElement("video");
     v.preload = "metadata";
