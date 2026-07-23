@@ -807,7 +807,8 @@ def geocode():
 
 # ── AI endpoints (staff only) ────────────────────────────────────────────────
 
-AI_MODEL = "claude-opus-4-8"
+AI_MODEL = "claude-sonnet-5"
+WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 3}
 
 
 def _ai_client():
@@ -817,10 +818,24 @@ def _ai_client():
     return _anthropic.Anthropic(api_key=key) if key else None
 
 
-def _ai_json(client, prompt, max_tokens=2048):
-    msg = client.messages.create(model=AI_MODEL, max_tokens=max_tokens,
-                                 messages=[{"role": "user", "content": prompt}])
-    text = "".join(b.text for b in msg.content if b.type == "text").strip()
+def _ai_text(client, prompt, max_tokens=2048, web_search=False, max_searches=3):
+    """One Claude call; optionally with web search. Resumes pause_turn turns."""
+    kwargs = {}
+    if web_search:
+        kwargs["tools"] = [{**WEB_SEARCH_TOOL, "max_uses": max_searches}]
+    messages = [{"role": "user", "content": prompt}]
+    for _ in range(4):
+        msg = client.messages.create(model=AI_MODEL, max_tokens=max_tokens,
+                                     messages=messages, **kwargs)
+        if msg.stop_reason != "pause_turn":
+            break
+        messages = [{"role": "user", "content": prompt},
+                    {"role": "assistant", "content": msg.content}]
+    return "".join(b.text for b in msg.content if b.type == "text").strip()
+
+
+def _ai_json(client, prompt, max_tokens=2048, web_search=False):
+    text = _ai_text(client, prompt, max_tokens, web_search=web_search)
     m = re.search(r"\{.*\}", text, re.DOTALL)
     if not m:
         raise ValueError("Unexpected AI response")
@@ -844,6 +859,9 @@ Location:
 Name: {name}
 Address: {address or "unknown"}
 
+Search the web to verify this venue's CURRENT hours, phone number, website, and price
+level — accuracy matters more than speed.
+
 Return ONLY a JSON object (no markdown fences, no extra text):
 {{
   "description": "2-3 sentences on what makes this place great for a date",
@@ -856,7 +874,7 @@ Return ONLY a JSON object (no markdown fences, no extra text):
   "verbal_pitch": "One vivid paragraph (3-5 sentences) selling this venue as a date spot."
 }}"""
     try:
-        return jsonify(_ai_json(client, prompt, max_tokens=1024))
+        return jsonify(_ai_json(client, prompt, max_tokens=1536, web_search=True))
     except Exception as e:
         return jsonify({"error": f"AI error: {e}"}), 500
 
@@ -932,7 +950,8 @@ Do a deep-dive on this venue as a date spot:
 Name: {name}
 Address: {address or "unknown"}
 
-Write a structured guide using markdown with ## headers. Be specific and vivid.
+Search the web for current reviews, menus, and details so the guide reflects the venue
+as it is today. Write a structured guide using markdown with ## headers. Be specific and vivid.
 
 ## Vibe & Atmosphere
 ## Best Date Scenarios
@@ -942,10 +961,7 @@ Write a structured guide using markdown with ## headers. Be specific and vivid.
 ## Watch Out For
 ## Proposal Potential: X/10"""
     try:
-        msg = client.messages.create(model=AI_MODEL, max_tokens=2048,
-                                     messages=[{"role": "user", "content": prompt}])
-        text = "".join(b.text for b in msg.content if b.type == "text").strip()
-        return jsonify({"content": text})
+        return jsonify({"content": _ai_text(client, prompt, max_tokens=2048, web_search=True)})
     except Exception as e:
         return jsonify({"error": f"AI error: {e}"}), 500
 
@@ -992,6 +1008,7 @@ Rules:
 - Use ONLY venues from the database, referenced by their numeric "id".
 - 2-4 stops that flow well geographically and in time.
 - Times in "H:MM AM/PM" format.
+- You may search the web for seasonal events or current happenings that make the plan timely.
 
 Return ONLY a JSON object (no markdown fences):
 {{
@@ -1009,12 +1026,37 @@ Return ONLY a JSON object (no markdown fences):
   ]
 }}"""
     try:
-        draft = _ai_json(client, prompt, max_tokens=2048)
+        draft = _ai_json(client, prompt, max_tokens=2048, web_search=True)
         valid_ids = {v["id"] for v in venues}
         draft["timeline"] = [s for s in draft.get("timeline", [])
                              if s.get("location_id") in valid_ids]
         draft["category"] = category
         return jsonify(draft)
+    except Exception as e:
+        return jsonify({"error": f"AI error: {e}"}), 500
+
+
+@app.route("/api/ai/research", methods=["POST"])
+@require_staff
+def ai_research():
+    """Free-form web research for package designers."""
+    client = _ai_client()
+    if not client:
+        return jsonify({"error": "AI unavailable — set ANTHROPIC_API_KEY"}), 503
+    question = ((request.json or {}).get("question") or "").strip()
+    if not question:
+        return jsonify({"error": "question is required"}), 400
+    prompt = f"""You are the research assistant for Date Knight, a curated date-package
+service in Denver / Castle Rock, CO. A package designer asks:
+
+{question}
+
+Search the web and answer concisely in markdown (## headers, short bullets).
+Focus on what's useful for designing date packages: venues, events, dates,
+prices, and practical tips. Note anything time-sensitive with its dates."""
+    try:
+        return jsonify({"content": _ai_text(client, prompt, max_tokens=1536,
+                                            web_search=True, max_searches=5)})
     except Exception as e:
         return jsonify({"error": f"AI error: {e}"}), 500
 

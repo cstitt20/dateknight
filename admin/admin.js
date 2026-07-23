@@ -936,6 +936,28 @@ const Admin = (() => {
     document.getElementById("preview-body").querySelector("video")?.pause();
   }
 
+  // ── Research with Claude ──────────────────────────────────────────────────
+
+  async function runResearch() {
+    const q = document.getElementById("research-q").value.trim();
+    if (!q) return;
+    const btn = document.getElementById("research-btn");
+    const out = document.getElementById("research-out");
+    btn.disabled = true;
+    btn.innerHTML = '<span class="ai-spinner"></span>';
+    out.style.display = "block";
+    out.innerHTML = '<div class="ai-loading"><span class="ai-spinner"></span> Claude is searching the web…</div>';
+    try {
+      const data = await api("/ai/research", { method: "POST", body: { question: q } });
+      out.innerHTML = _renderMarkdown(data.content || "");
+    } catch (e) {
+      out.innerHTML = `<p class="ai-error">Error: ${esc(e.message)}</p>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Search";
+    }
+  }
+
   // ── AI draft ──────────────────────────────────────────────────────────────
 
   function openAiDraft()  { document.getElementById("ai-draft-modal").classList.add("open"); }
@@ -1152,7 +1174,7 @@ const Admin = (() => {
     uploadVideo, openPreview, closePreview,
     editPackage, togglePublish, deletePackage, duplicatePackage,
     aiComplete, selectPhoto, deepDive,
-    openAiDraft, closeAiDraft, runAiDraft,
+    openAiDraft, closeAiDraft, runAiDraft, runResearch,
     openUserModal, closeUserModal, saveUser, toggleUserActive,
   };
 })();
