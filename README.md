@@ -28,12 +28,9 @@ python server.py
 On first run the database is created and, if `../Sandbox/dateplace.db` exists, its venues and
 packages are migrated in automatically.
 
-**Seed logins (change these passwords in the Team tab):**
-
-| Role | Email | Password |
-|---|---|---|
-| Admin | cstitt20@gmail.com | knight2026 |
-| Designer | designer@dateknight.app | designer2026 |
+**Seed logins:** on first run, an admin and a demo-designer account are created with
+random passwords printed to the console (shown only once — save them, then change them
+in the portal's Team tab).
 
 The AI features (venue enrichment, deep dive, package drafting) need `ANTHROPIC_API_KEY` in a
 `.env` file here (it also falls back to `../Sandbox/.env`).

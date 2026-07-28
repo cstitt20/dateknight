@@ -90,11 +90,13 @@ CREATE TABLE IF NOT EXISTS saves (
 );
 """
 
-SEED_USERS = [
-    # (name, email, password, role) — change these passwords after first login
-    ("Chris Stitt", "cstitt20@gmail.com", "knight2026", "admin"),
-    ("Demo Designer", "designer@dateknight.app", "designer2026", "designer"),
-]
+def _seed_users():
+    # (name, email, password, role) — passwords are random per install and
+    # printed once at first seed; change them in the Team tab after login.
+    return [
+        ("Admin", "admin@dateknight.local", secrets.token_urlsafe(9), "admin"),
+        ("Demo Designer", "designer@dateknight.local", secrets.token_urlsafe(9), "designer"),
+    ]
 
 
 def migrate_sandbox(conn):
@@ -156,13 +158,14 @@ def init_db():
             conn.execute("ALTER TABLE packages ADD COLUMN video_url TEXT DEFAULT ''")
 
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-            for name, email, pw, role in SEED_USERS:
+            seed_users = _seed_users()
+            for name, email, pw, role in seed_users:
                 conn.execute(
                     "INSERT INTO users (name,email,password_hash,role,created_at) VALUES (?,?,?,?,?)",
                     (name, email, generate_password_hash(pw), role, now),
                 )
-            print("Seeded users:")
-            for name, email, pw, role in SEED_USERS:
+            print("Seeded users (SAVE THESE — shown only once):")
+            for name, email, pw, role in seed_users:
                 print(f"  {role:9} {email}  /  {pw}")
 
         if conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0:
