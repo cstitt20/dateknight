@@ -147,6 +147,44 @@ def migrate_sandbox(conn):
     return True
 
 
+SEED_JSON = os.path.join(BASE, "seed_data.json")
+
+
+def load_seed_json(conn):
+    """Seed venues + published packages from seed_data.json (used on fresh
+    deploys where the Sandbox database doesn't exist)."""
+    if not os.path.isfile(SEED_JSON):
+        return False
+    with open(SEED_JSON, encoding="utf8") as f:
+        data = json.load(f)
+    now = datetime.utcnow().isoformat()
+    id_map = {}
+    for loc in data.get("locations", []):
+        old_id = loc.pop("id", None)
+        cols = ",".join(loc.keys())
+        marks = ",".join("?" * (len(loc) + 1))
+        cur = conn.execute(
+            f"INSERT INTO locations ({cols},created_at) VALUES ({marks})",
+            (*loc.values(), now),
+        )
+        id_map[old_id] = cur.lastrowid
+    for pkg in data.get("packages", []):
+        try:
+            timeline = json.loads(pkg.get("timeline") or "[]")
+        except json.JSONDecodeError:
+            timeline = []
+        for step in timeline:
+            step["location_id"] = id_map.get(step.get("location_id"))
+        pkg["timeline"] = json.dumps(timeline)
+        cols = ",".join(pkg.keys())
+        marks = ",".join("?" * (len(pkg) + 2))
+        conn.execute(
+            f"INSERT INTO packages ({cols},created_at,updated_at) VALUES ({marks})",
+            (*pkg.values(), now, now),
+        )
+    return True
+
+
 def init_db():
     now = datetime.utcnow().isoformat()
     with sqlite3.connect(DB) as conn:
@@ -171,8 +209,10 @@ def init_db():
         if conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0:
             if migrate_sandbox(conn):
                 print("Migrated venues + packages from Sandbox MVP.")
+            elif load_seed_json(conn):
+                print("Seeded venues + packages from seed_data.json.")
             else:
-                print("Sandbox DB not found — starting with an empty venue list.")
+                print("No seed source found — starting with an empty venue list.")
 
     print(f"DB ready: {DB}")
 

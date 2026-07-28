@@ -35,6 +35,14 @@ in the portal's Team tab).
 The AI features (venue enrichment, deep dive, package drafting) need `ANTHROPIC_API_KEY` in a
 `.env` file here (it also falls back to `../Sandbox/.env`).
 
+## Live demo & deploys
+
+- **Static demo (GitHub Pages):** https://cstitt20.github.io/dateknight/ — the customer
+  experience with demo data baked in (no accounts/AI). Rebuild after publishing new
+  packages with `python build_demo.py`, then commit `docs/`.
+- **Full app (Render):** `render.yaml` is a Render blueprint — New → Blueprint → pick this
+  repo. Free tier; DB is ephemeral there (re-seeds from `seed_data.json` each deploy).
+
 ## What's built
 
 - **Designer portal** (multi-user, role-gated): venue database with partner-CRM fields,

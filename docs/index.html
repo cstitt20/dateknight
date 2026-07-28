@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Date Knight — Denver & the Front Range</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- NAV -->
+  <header class="nav">
+    <button class="nav-logo" onclick="App.go('')">
+      <svg viewBox="0 0 45 45" class="knight-mark" aria-hidden="true">
+        <path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="currentColor"/>
+        <path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="currentColor"/>
+      </svg>
+      <span>Date Knight</span>
+    </button>
+    <nav class="nav-links">
+      <button onclick="App.go('')" class="nav-btn" id="nav-home">Browse Dates</button>
+      <button onclick="App.go('list')" class="nav-btn" id="nav-list">Our List <span id="nav-list-count" class="nav-badge" style="display:none"></span></button>
+      <button onclick="App.go('about')" class="nav-btn" id="nav-about">How It Works</button>
+      <div id="nav-auth"></div>
+    </nav>
+  </header>
+
+  <!-- VIEWS -->
+  <main id="app">
+
+    <!-- HOME -->
+    <div id="view-home" class="view active">
+      <section class="hero">
+        <div class="hero-skyline" aria-hidden="true"></div>
+        <div class="hero-inner">
+          <div class="hero-content">
+            <p class="hero-eyebrow">Denver · Castle Rock · Colorado Front Range</p>
+            <h1 class="hero-title">Your perfect date,<br><em>already planned.</em></h1>
+            <p class="hero-sub">Curated date packages designed for couples across the Denver metro and Front Range. Pick a vibe, follow the steps, and enjoy the moment.</p>
+            <div class="hero-cta">
+              <button class="btn-primary btn-lg" onclick="document.getElementById('categories').scrollIntoView({behavior:'smooth'})">Explore Date Ideas</button>
+              <button class="btn-surprise" onclick="App.surpriseMe()">🎲 Surprise Us</button>
+            </div>
+          </div>
+          <div class="hero-visual" aria-hidden="true">
+            <svg viewBox="0 0 100 100" class="hero-heart">
+              <path class="hh-outline" d="M50 88 C22 66 9 49 9 32 A21 21 0 0 1 50 20 A21 21 0 0 1 91 32 C91 49 78 66 50 88 Z"
+                    fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path class="hh-moon" d="M57 30 A17 17 0 1 0 57 64 A21.5 21.5 0 0 1 57 30 Z" fill="currentColor"/>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <section class="categories" id="categories">
+        <div class="container">
+          <h2 class="section-title">What kind of date are you planning?</h2>
+          <p class="section-sub">Pick a category — then narrow it down with the filters.</p>
+          <div class="category-grid" id="category-grid"></div>
+          <div class="filter-bar">
+            <select id="f-budget" class="filter-select" onchange="App.applyFilters()">
+              <option value="">Any budget</option>
+              <option value="free">Free</option>
+              <option value="low">Under $50</option>
+              <option value="mid">$50–$150</option>
+              <option value="high">$150+</option>
+            </select>
+            <select id="f-setting" class="filter-select" onchange="App.applyFilters()">
+              <option value="">Indoor or outdoor</option>
+              <option value="indoor">Indoor</option>
+              <option value="outdoor">Outdoor</option>
+            </select>
+            <select id="f-length" class="filter-select" onchange="App.applyFilters()">
+              <option value="">Any length</option>
+              <option value="short">Quick (≤ 3 hrs)</option>
+              <option value="half">Half day (3–6 hrs)</option>
+              <option value="full">Full day (6+ hrs)</option>
+            </select>
+            <select id="f-season" class="filter-select" onchange="App.applyFilters()">
+              <option value="">Any season</option>
+              <option value="spring">🌸 Spring</option>
+              <option value="summer">☀️ Summer</option>
+              <option value="fall">🍂 Fall</option>
+              <option value="winter">❄️ Winter</option>
+            </select>
+            <button class="clear-filter" id="clear-filter" onclick="App.clearFilters()" style="display:none">✕ Clear</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="packages" id="packages-section">
+        <div class="container">
+          <div class="packages-header">
+            <div>
+              <h2 class="section-title" id="packages-title">Featured Date Packages</h2>
+              <p class="section-sub" style="margin-bottom:0">Swipe through — each reel is a 30-second taste of the night.</p>
+            </div>
+            <div class="reel-arrows">
+              <button class="reel-arrow" onclick="App.reelPrev()" aria-label="Previous date">‹</button>
+              <button class="reel-arrow" onclick="App.reelNext()" aria-label="Next date">›</button>
+            </div>
+          </div>
+          <div class="reel-viewport">
+            <div class="reel-track" id="reel-track"></div>
+          </div>
+          <div class="reel-dots" id="reel-dots"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- DETAIL -->
+    <div id="view-detail" class="view">
+      <div class="container">
+        <button class="back-btn" onclick="App.goBack()">← Back to dates</button>
+        <div id="detail-content"></div>
+      </div>
+    </div>
+
+    <!-- OUR LIST -->
+    <div id="view-list" class="view">
+      <div class="container list-container">
+        <h1 class="about-title">Our Date List</h1>
+        <div id="couple-bar" class="couple-bar"></div>
+        <div id="list-content" class="package-grid"></div>
+      </div>
+    </div>
+
+    <!-- ABOUT -->
+    <div id="view-about" class="view">
+      <div class="container about-container">
+        <h1 class="about-title">How Date Knight Works</h1>
+        <div class="about-steps">
+          <div class="about-step">
+            <div class="step-num">1</div>
+            <div>
+              <h3>Pick your vibe</h3>
+              <p>Browse date packages by category — Romantic, Adventure, Fancy, Day Trip, Kid-Friendly, or Free. Every package is curated for the Denver metro and Front Range.</p>
+            </div>
+          </div>
+          <div class="about-step">
+            <div class="step-num">2</div>
+            <div>
+              <h3>Follow the plan</h3>
+              <p>Each package includes a step-by-step timeline, prep checklist, estimated cost, and a route map — with one-tap navigation to every stop.</p>
+            </div>
+          </div>
+          <div class="about-step">
+            <div class="step-num">3</div>
+            <div>
+              <h3>Plan it together</h3>
+              <p>Sign up as a couple: save dates to a shared list, see what your partner has their eye on, and pick your next night out together.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="membership-cards">
+          <h2>Membership Levels</h2>
+          <div class="membership-grid">
+            <div class="mem-card">
+              <div class="mem-icon">🌱</div>
+              <h3>Free</h3>
+              <p>One complimentary date plan per month, plus free content and date tips.</p>
+              <span class="mem-price">$0 / mo</span>
+            </div>
+            <div class="mem-card mem-popular">
+              <div class="mem-badge">Most Popular</div>
+              <div class="mem-icon">⭐</div>
+              <h3>Plus</h3>
+              <p>Unlimited access to all date packages, personalized suggestions based on your profile.</p>
+              <span class="mem-price">$14.99 / mo</span>
+            </div>
+            <div class="mem-card">
+              <div class="mem-icon">📦</div>
+              <h3>Date Box</h3>
+              <p>Everything you need for a great date delivered to your door — plus discounts on add-ons.</p>
+              <span class="mem-price">$39.99 / mo</span>
+            </div>
+            <div class="mem-card">
+              <div class="mem-icon">💎</div>
+              <h3>Concierge</h3>
+              <p>A personal Date Concierge plans everything for you. Just show up and enjoy.</p>
+              <span class="mem-price">Contact us</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="about-cta">
+          <button class="btn-primary" onclick="App.go('')">Browse Date Packages</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <span class="footer-logo">♞ Date Knight</span>
+      <span class="footer-tagline">Date Night, Made Easy · Denver & the Colorado Front Range</span>
+    </div>
+  </footer>
+
+  <!-- AUTH MODAL -->
+  <div id="auth-modal" class="modal-overlay" onclick="if(event.target===this)App.closeAuth()">
+    <div class="modal">
+      <button class="modal-close" onclick="App.closeAuth()">✕</button>
+      <div class="auth-tabs">
+        <button id="auth-tab-login" class="auth-tab active" onclick="App.setAuthMode('login')">Sign In</button>
+        <button id="auth-tab-signup" class="auth-tab" onclick="App.setAuthMode('signup')">Create Account</button>
+      </div>
+      <form id="auth-form" onsubmit="App.submitAuth(event)">
+        <input type="text" id="auth-name" class="field-input" placeholder="Your name" style="display:none" autocomplete="name" />
+        <input type="email" id="auth-email" class="field-input" placeholder="Email" required autocomplete="email" />
+        <input type="password" id="auth-password" class="field-input" placeholder="Password" required autocomplete="current-password" />
+        <button type="submit" class="btn-primary auth-submit" id="auth-submit">Sign In</button>
+        <p id="auth-error" class="auth-error"></p>
+      </form>
+    </div>
+  </div>
+
+  <!-- COUPLE MODAL -->
+  <div id="couple-modal" class="modal-overlay" onclick="if(event.target===this)App.closeCouple()">
+    <div class="modal">
+      <button class="modal-close" onclick="App.closeCouple()">✕</button>
+      <h2 class="modal-title">💑 Couple Up</h2>
+      <p class="modal-sub">Link accounts with your partner to share one date list — anything either of you saves shows up for both.</p>
+      <div class="couple-section">
+        <h3>Invite your partner</h3>
+        <p>Share this code — they enter it below on their account.</p>
+        <div class="invite-code-row">
+          <code id="invite-code" class="invite-code">······</code>
+          <button class="btn-outline btn-sm" onclick="App.getInviteCode()">Get Code</button>
+        </div>
+      </div>
+      <div class="couple-divider">or</div>
+      <div class="couple-section">
+        <h3>Join your partner</h3>
+        <div class="invite-code-row">
+          <input type="text" id="join-code" class="field-input" placeholder="Enter their code" style="text-transform:uppercase" />
+          <button class="btn-primary btn-sm" onclick="App.joinCouple()">Join</button>
+        </div>
+        <p id="couple-error" class="auth-error"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

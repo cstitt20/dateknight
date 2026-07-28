@@ -1,5 +1,6 @@
 flask
 flask-cors
+waitress
 anthropic
 requests
 beautifulsoup4

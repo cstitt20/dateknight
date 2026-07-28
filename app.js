@@ -1,6 +1,9 @@
 const App = (() => {
 
   const API = "/api";
+  // Static demo mode (GitHub Pages): packages come from seed_packages.json,
+  // account features show a friendly notice instead of calling the backend.
+  const DEMO = /\.github\.io$/i.test(location.hostname);
 
   const CATEGORIES = [
     { id: "romantic",     label: "Romantic",     icon: "🌹" },
@@ -71,7 +74,9 @@ const App = (() => {
 
   async function loadPackages() {
     try {
-      packages = await api("/packages?published=1");
+      packages = DEMO
+        ? await fetch("seed_packages.json").then(r => r.json())
+        : await api("/packages?published=1");
     } catch { packages = []; }
   }
 
@@ -337,13 +342,13 @@ const App = (() => {
   async function showDetail(id) {
     showView("detail");
     let pkg = packages.find(p => p.id === id);
+    if (!pkg && !DEMO) {
+      try { pkg = await api(`/packages/${id}`); } catch {}
+    }
     if (!pkg) {
-      try { pkg = await api(`/packages/${id}`); }
-      catch {
-        document.getElementById("detail-content").innerHTML =
-          `<p class="empty-note">That date package doesn't exist (or isn't published yet).</p>`;
-        return;
-      }
+      document.getElementById("detail-content").innerHTML =
+        `<p class="empty-note">That date package doesn't exist (or isn't published yet).</p>`;
+      return;
     }
     const cat = CATEGORIES.find(c => c.id === pkg.category);
     const saved = savedIds.has(pkg.id);
@@ -454,7 +459,7 @@ const App = (() => {
   }
 
   function sharePackage(id) {
-    const url = `${location.origin}/#/date/${id}`;
+    const url = `${location.origin}${location.pathname}#/date/${id}`;
     if (navigator.share) {
       navigator.share({ title: "Date Knight", url }).catch(() => {});
     } else {
@@ -465,6 +470,7 @@ const App = (() => {
   // ── Saves / Our List ──────────────────────────────────────────────────────
 
   async function toggleSave(id, heartEl) {
+    if (DEMO) { toast("This is the demo site — saving & couples mode live in the full app ♥"); return; }
     if (!user) { openAuth("signup"); return; }
     try {
       if (savedIds.has(id)) {
@@ -526,6 +532,7 @@ const App = (() => {
   }
 
   function openAuth(mode) {
+    if (DEMO) { toast("This is the demo site — accounts live in the full app"); return; }
     setAuthMode(mode || "login");
     document.getElementById("auth-modal").classList.add("open");
   }
@@ -572,6 +579,7 @@ const App = (() => {
   }
 
   async function refreshMe() {
+    if (DEMO) { user = null; renderNavAuth(); updateNavListCount(); return; }
     try { user = (await api("/auth/me")).user; }
     catch { user = null; }
     renderNavAuth();

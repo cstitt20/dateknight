@@ -1081,10 +1081,14 @@ def location_types():
 
 # ── Run ───────────────────────────────────────────────────────────────────────
 
+# Ensure schema + seed exist — runs under production servers (waitress) too
+from init_db import init_db as _init_db
+_init_db()
+
 if __name__ == "__main__":
-    from init_db import init_db
-    init_db()
+    port = int(os.environ.get("PORT", 5175))
     print("\n  Date Knight running:")
-    print("  Customer site   ->  http://localhost:5175")
-    print("  Designer portal ->  http://localhost:5175/admin\n")
-    app.run(port=5175, debug=True, use_reloader=False)
+    print(f"  Customer site   ->  http://localhost:{port}")
+    print(f"  Designer portal ->  http://localhost:{port}/admin\n")
+    app.run(host="0.0.0.0" if os.environ.get("PORT") else "127.0.0.1",
+            port=port, debug=not os.environ.get("PORT"), use_reloader=False)

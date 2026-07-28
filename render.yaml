@@ -1,0 +1,18 @@
+# Render.com blueprint — full Date Knight app (accounts, admin portal, AI).
+# In Render: New → Blueprint → pick this repo. Set ANTHROPIC_API_KEY in the
+# dashboard to enable the AI features (optional).
+# Note: free-tier disk is ephemeral — the SQLite DB re-seeds from
+# seed_data.json on each deploy, so treat the hosted copy as a demo until
+# a persistent disk or external DB is added.
+services:
+  - type: web
+    name: dateknight
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: waitress-serve --host=0.0.0.0 --port=$PORT server:app
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: ANTHROPIC_API_KEY
+        sync: false
