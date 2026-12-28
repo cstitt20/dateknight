@@ -13,7 +13,7 @@ from datetime import datetime
 from werkzeug.security import generate_password_hash
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, "dateknight.db")
+DB = os.environ.get("DATEKNIGHT_DB") or os.path.join(BASE, "dateknight.db")
 SANDBOX_DB = os.path.normpath(os.path.join(BASE, "..", "Sandbox", "dateplace.db"))
 
 SCHEMA = """

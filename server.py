@@ -20,7 +20,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 # ── Env ───────────────────────────────────────────────────────────────────────
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, "dateknight.db")
+DB = os.environ.get("DATEKNIGHT_DB") or os.path.join(BASE, "dateknight.db")
 
 
 def _load_env():
@@ -783,6 +783,24 @@ def venue_search():
 
 # ── Geocoding ────────────────────────────────────────────────────────────────
 
+def _geocode_query(q):
+    """Look up lat/lng for a free-text address. Returns a dict or None."""
+    q = (q or "").strip()
+    if not q or not _SCRAPE:
+        return None
+    r = _req.get(
+        "https://nominatim.openstreetmap.org/search",
+        params={"q": q, "format": "json", "limit": 1},
+        headers={"User-Agent": "DateKnight/1.0 (venue geocoder)"},
+        timeout=8,
+    )
+    results = r.json()
+    if not results:
+        return None
+    return {"lat": float(results[0]["lat"]), "lng": float(results[0]["lon"]),
+            "display_name": results[0].get("display_name", "")}
+
+
 @app.route("/api/geocode", methods=["GET"])
 @require_staff
 def geocode():
@@ -790,17 +808,10 @@ def geocode():
     if not q or not _SCRAPE:
         return jsonify({"error": "No query or requests library unavailable"}), 400
     try:
-        r = _req.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={"q": q, "format": "json", "limit": 1},
-            headers={"User-Agent": "DateKnight/1.0 (venue geocoder)"},
-            timeout=8,
-        )
-        results = r.json()
-        if not results:
+        result = _geocode_query(q)
+        if not result:
             return jsonify({"error": "Address not found"}), 404
-        return jsonify({"lat": float(results[0]["lat"]), "lng": float(results[0]["lon"]),
-                        "display_name": results[0].get("display_name", "")})
+        return jsonify(result)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1059,6 +1070,23 @@ prices, and practical tips. Note anything time-sensitive with its dates."""
                                             web_search=True, max_searches=5)})
     except Exception as e:
         return jsonify({"error": f"AI error: {e}"}), 500
+
+
+# ── AI Intake companion (additive; existing AI routes stay as they are) ───────
+
+from ai_intake import register_ai_intake as _register_ai_intake
+_register_ai_intake(app, {
+    "db": db,
+    "require_staff": require_staff,
+    "ai_client": _ai_client,
+    "ai_model": AI_MODEL,
+    "loc_to_dict": loc_to_dict,
+    "pkg_to_dict": pkg_to_dict,
+    "enrich_package": enrich_package,
+    "loc_values": _loc_values,
+    "pkg_values": _pkg_values,
+    "geocode": _geocode_query,
+})
 
 
 # ── Location types ────────────────────────────────────────────────────────────
