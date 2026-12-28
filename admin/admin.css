@@ -572,6 +572,8 @@ input, select, textarea { font-family: inherit; color: var(--text); }
   background: var(--bg-input); color: var(--text-dim); border: 1px solid var(--border-soft);
 }
 .intake-banner { margin: 0 0 16px; }
+.intake-stage-banner { border-color: var(--red-dim); color: var(--text); }
+.intake-commit { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
 .intake-error {
   margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 13px;
   background: rgba(224,32,46,.1); color: var(--red-bright); border: 1px solid var(--red-dim);

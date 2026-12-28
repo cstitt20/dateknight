@@ -144,6 +144,7 @@ const AiIntake = (() => {
     draft = null;
     renderPreviews();
     $("intake-notes").value = "";
+    $("intake-url").value = "";
     $("intake-region").value = "";
     $("intake-vibe").value = "";
     $("intake-review").style.display = "none";
@@ -265,32 +266,34 @@ const AiIntake = (() => {
     if (extracting) return;
     setError("");
     const notes = $("intake-notes").value.trim();
-    if (!files.length && !notes) {
-      setError("Add a screenshot, flyer photo, or pasted event text");
+    const url = $("intake-url").value.trim();
+    if (!files.length && !notes && !url) {
+      setError("Add a screenshot, flyer photo, pasted event text, or event link");
       return;
     }
     extracting = true;
     const btn = $("intake-extract-btn");
     btn.disabled = true;
     btn.innerHTML = '<span class="ai-spinner"></span> Extracting…';
-    setStatus('<span class="ai-spinner"></span> Claude is reading the screenshot and drafting a package…');
+    setStatus('<span class="ai-spinner"></span> Parsing into Intake — nothing is saved yet…');
     try {
       const form = new FormData();
       files.forEach(item => form.append("images", item.file, item.file.name));
       form.append("notes", notes);
+      form.append("url", url);
       form.append("region", $("intake-region").value.trim());
       form.append("vibe", $("intake-vibe").value.trim());
       const data = await api("/ai/intake/extract", { method: "POST", body: form });
       fillReview(data);
-      setStatus("Draft ready — review the package and venue matches, then save.");
-      toast("Draft extracted ✓");
+      setStatus("Staged in Intake. Review and clean the fields, then choose a save option. Venues and packages are still unchanged.");
+      toast("Parsed into Intake ✓");
     } catch (e) {
       setError(e.message);
       setStatus("");
     } finally {
       extracting = false;
       btn.disabled = false;
-      btn.textContent = "Extract draft";
+      btn.textContent = "Parse into Intake";
     }
   }
 
@@ -338,30 +341,36 @@ const AiIntake = (() => {
     };
   }
 
-  async function saveDraft(openDesigner) {
-    if (!draft) { setError("Extract a draft first"); return; }
+  async function saveDraft(mode = "both", openDesigner = false) {
+    if (!draft) { setError("Parse a source into Intake first"); return; }
     setError("");
-    const saveBtn = $("intake-save-btn");
-    const openBtn = $("intake-save-open-btn");
-    saveBtn.disabled = true;
-    openBtn.disabled = true;
+    const buttons = [
+      $("intake-save-locations-btn"),
+      $("intake-save-package-btn"),
+      $("intake-save-btn"),
+      $("intake-save-open-btn"),
+    ];
+    buttons.forEach(btn => { if (btn) btn.disabled = true; });
     try {
       const result = await api("/ai/intake/save-draft", {
         method: "POST",
-        body: { package: collectPackage(), venues: collectVenues() },
+        body: { commit_mode: mode, package: collectPackage(), venues: collectVenues() },
       });
-      toast("Draft saved ✓");
       if (window.Admin && Admin.loadLocations) await Admin.loadLocations();
-      if (openDesigner && window.Admin && Admin.editPackage) {
+      if (mode === "locations_only") {
+        toast(`Saved ${result.created_location_ids?.length || 0} location(s) ✓`);
+        if (window.Admin && Admin.switchTab) Admin.switchTab("locations");
+      } else if (openDesigner && window.Admin && Admin.editPackage && result.package?.id) {
+        toast("Draft package saved ✓");
         await Admin.editPackage(result.package.id);
-      } else if (window.Admin && Admin.switchTab) {
-        Admin.switchTab("packages");
+      } else {
+        toast("Draft package saved ✓");
+        if (window.Admin && Admin.switchTab) Admin.switchTab("packages");
       }
     } catch (e) {
       setError(e.message);
     } finally {
-      saveBtn.disabled = false;
-      openBtn.disabled = false;
+      buttons.forEach(btn => { if (btn) btn.disabled = false; });
     }
   }
 

@@ -49,10 +49,10 @@ The AI features (venue enrichment, deep dive, package drafting, and **AI Intake*
   address auto-geocoding, AI venue enrichment ("Complete with AI" / photo scrape / deep dive),
   drag-and-drop package designer with auto-suggested cost & duration, prep checklist, seasonal
   flags, indoor/outdoor setting, package duplication, and an AI package drafter (defaulting to
-  the Free category). The **AI Intake** tab is an additive companion: drop a screenshot, flyer,
-  or pasted event text, review the extracted package and venue matches, then save an unpublished
-  draft or open it in the manual Package Designer. Admins manage the team (add designers, reset
-  passwords, deactivate).
+  the Free category). The **AI Intake** tab is an additive companion: parse a screenshot, flyer,
+  idea, pasted text, or event link into a staged review, clean the fields, then explicitly save
+  locations only, an unpublished draft package only, or both. Nothing enters `locations` or
+  `packages` until that commit. Admins manage the team (add designers, reset passwords, deactivate).
 - **Customer site**: light editorial design from the D8NIGHT brand deck (signature red
   #e8112d, red-duotone photography, night-sky hero), category + budget/setting/length/season
   filters, "Surprise Us" picker, shareable package links (`/#/date/N`), detail pages with a

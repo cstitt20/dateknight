@@ -281,17 +281,20 @@
     <div class="page-header">
       <div class="page-header-left">
         <h1 class="page-title">AI Intake</h1>
-        <p class="page-desc">Drop a screenshot, flyer photo, or pasted event text and get a draft date package. Review it here, then save as a draft or open it in the Package Designer.</p>
+        <p class="page-desc">Parse a screenshot, idea, picture, pasted text, or event link into a staged review. Nothing is added to Venues or Packages until you clean the fields and commit.</p>
       </div>
       <button class="btn-outline" onclick="Admin.switchTab('builder')">Open Manual Designer</button>
     </div>
 
     <div id="intake-key-banner" class="intake-banner" style="display:none"></div>
+    <div class="intake-banner intake-stage-banner">
+      Extraction only fills this Intake review. Locations and packages stay unchanged until you explicitly save cleaned fields.
+    </div>
 
     <div class="intake-layout">
       <section class="intake-card">
         <h2 class="card-title">Source</h2>
-        <p class="card-desc">PNG, JPG, or WebP — drag and drop, browse, or paste with Ctrl+V / Cmd+V.</p>
+        <p class="card-desc">Use any mix of screenshot, picture, idea text, or event link. PNG, JPG, or WebP — drag and drop, browse, or paste with Ctrl+V / Cmd+V.</p>
 
         <div id="intake-dropzone" class="intake-dropzone" tabindex="0">
           <div class="intake-dropzone-icon">🖼</div>
@@ -302,7 +305,11 @@
         <div id="intake-previews" class="intake-previews"></div>
 
         <div class="field" style="margin-top:14px">
-          <label class="field-label">Pasted text, notes, region, or vibe <span class="field-hint">— optional if you uploaded an image</span></label>
+          <label class="field-label">Event Link / URL <span class="field-hint">— optional; can stand alone or combine with images and notes</span></label>
+          <input type="url" id="intake-url" class="field-input" placeholder="https://example.com/event" />
+        </div>
+        <div class="field">
+          <label class="field-label">Idea, pasted text, notes, region, or vibe <span class="field-hint">— optional if you uploaded an image or added a link</span></label>
           <textarea id="intake-notes" class="field-input field-textarea" rows="5" placeholder="Paste event copy, or add hints like: Glenwood Springs, New Year's Eve, keep it festive but not too late…"></textarea>
         </div>
         <div class="field-row">
@@ -318,7 +325,7 @@
 
         <div class="intake-actions">
           <button class="btn-ghost" type="button" onclick="AiIntake.reset()">Clear</button>
-          <button class="btn-primary" type="button" id="intake-extract-btn" onclick="AiIntake.extract()">Extract draft</button>
+          <button class="btn-primary" type="button" id="intake-extract-btn" onclick="AiIntake.extract()">Parse into Intake</button>
         </div>
         <div id="intake-status" class="intake-status" style="display:none"></div>
         <div id="intake-error" class="intake-error" style="display:none"></div>
@@ -327,8 +334,8 @@
       <section class="intake-card" id="intake-review" style="display:none">
         <div class="builder-form-header">
           <div>
-            <h2 class="card-title">Review draft</h2>
-            <p class="card-desc">Edit anything before saving. Existing venues can be reused so the database stays clean.</p>
+            <h2 class="card-title">Staged Intake review</h2>
+            <p class="card-desc">These fields live only in Intake. Clean them first, then choose whether to save locations, an unpublished package, or both.</p>
           </div>
         </div>
 
@@ -401,9 +408,14 @@
         <h3 class="card-title" style="margin:18px 0 10px">Timeline</h3>
         <div id="intake-timeline" class="intake-timeline"></div>
 
-        <div class="intake-actions" style="margin-top:18px">
-          <button class="btn-outline" type="button" id="intake-save-btn" onclick="AiIntake.saveDraft(false)">Save as Draft</button>
-          <button class="btn-primary" type="button" id="intake-save-open-btn" onclick="AiIntake.saveDraft(true)">Save Draft &amp; Open in Manual Designer</button>
+        <div class="intake-commit">
+          <p class="card-desc">Commit only after review. Packages are always saved unpublished.</p>
+          <div class="intake-actions">
+            <button class="btn-outline" type="button" id="intake-save-locations-btn" onclick="AiIntake.saveDraft('locations_only')">Save locations only</button>
+            <button class="btn-outline" type="button" id="intake-save-package-btn" onclick="AiIntake.saveDraft('package_only')">Save draft package only</button>
+            <button class="btn-outline" type="button" id="intake-save-btn" onclick="AiIntake.saveDraft('both')">Save locations + draft package</button>
+            <button class="btn-primary" type="button" id="intake-save-open-btn" onclick="AiIntake.saveDraft('both', true)">Save &amp; Open in Manual Designer</button>
+          </div>
         </div>
       </section>
     </div>

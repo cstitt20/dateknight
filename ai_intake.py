@@ -1,22 +1,32 @@
 """Date Knight — AI Intake companion.
 
-Screenshot / flyer / pasted-text → structured draft date package.
+Screenshot / flyer / idea / event link → staged Intake review → explicit
+commit into locations and/or an unpublished package.
 
-This module is additive: it writes into the existing `locations` and
-`packages` tables and is meant to grow into a Phase 2 AI Mode copilot.
-Existing Designer routes and the customer site are unchanged.
+Extraction never writes to `locations` or `packages`. Those tables change
+only when a designer reviews the staged fields and chooses a commit mode.
+This module is additive and meant to grow into a Phase 2 AI Mode copilot.
 """
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import os
 import re
+import socket
 from datetime import datetime
 from difflib import SequenceMatcher
-from io import BytesIO
+from urllib.parse import urljoin, urlparse
 
 from flask import jsonify, request
+
+try:
+    import requests as _req
+    from bs4 import BeautifulSoup as _BS
+    _FETCH = True
+except ImportError:
+    _FETCH = False
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
@@ -31,6 +41,11 @@ ALLOWED_EXTENSIONS = {".png": "image/png", ".jpg": "image/jpeg",
 MAX_IMAGES = 6
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_NOTES_CHARS = 8000
+MAX_URL_CHARS = 2000
+MAX_URL_BYTES = 1_500_000
+MAX_URL_TEXT_CHARS = 12000
+URL_TIMEOUT = 8
+MAX_URL_REDIRECTS = 3
 
 PACKAGE_CATEGORIES = (
     "romantic", "fancy", "adventure", "day-trip", "kid-friendly", "free",
@@ -43,6 +58,7 @@ PRICE_RANGES = ("Free", "$", "$$", "$$$", "$$$$")
 SETTINGS = ("indoor", "outdoor", "mixed")
 SEASONS = ("spring", "summer", "fall", "winter")
 VENUE_ACTIONS = ("link", "create", "skip")
+COMMIT_MODES = ("locations_only", "package_only", "both")
 
 MATCH_THRESHOLD = 0.78
 DEFAULT_REGION = "Denver / Castle Rock, CO"
@@ -51,6 +67,22 @@ MISSING_KEY_ERROR = (
     "AI intake is unavailable — add ANTHROPIC_API_KEY to enable "
     "screenshot and flyer extraction."
 )
+URL_FETCH_FALLBACK = (
+    "Could not read that event link. Paste the event text or upload a "
+    "screenshot instead."
+)
+BLOCKED_HOSTS = {"localhost", "localhost.localdomain"}
+EVENT_LD_TYPES = {
+    "Event", "Festival", "MusicEvent", "TheaterEvent", "FoodEvent",
+    "SocialEvent", "BusinessEvent", "ComedyEvent", "DanceEvent",
+    "EducationEvent", "ExhibitionEvent", "PublicationEvent", "SaleEvent",
+    "ScreeningEvent", "SportsEvent", "VisualArtsEvent",
+}
+PLACE_LD_TYPES = {
+    "Place", "LocalBusiness", "Restaurant", "TouristAttraction",
+    "CivicStructure", "Park", "EventVenue", "LodgingBusiness",
+    "EntertainmentBusiness", "FoodEstablishment", "Store", "Museum",
+}
 
 # Filled by register_ai_intake() so this module stays independently testable.
 _CTX = {}
@@ -178,20 +210,228 @@ def _decode_image_bytes(raw, media_type, filename=""):
     }
 
 
+def _assert_public_ip(ip):
+    if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+            or ip.is_reserved or ip.is_unspecified
+            or getattr(ip, "is_site_local", False)):
+        raise IntakeError(
+            "That event link points to a private or local address. "
+            + URL_FETCH_FALLBACK
+        )
+
+
+def validate_public_http_url(url):
+    """Allow only public http(s) URLs. Blocks SSRF targets."""
+    raw = (url or "").strip()
+    if not raw:
+        raise IntakeError("Event link is empty")
+    if len(raw) > MAX_URL_CHARS:
+        raise IntakeError("Event link is too long")
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https"):
+        raise IntakeError("Event links must start with http:// or https://")
+    if parsed.username or parsed.password:
+        raise IntakeError("Event links cannot include a username or password")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise IntakeError("Event link is missing a hostname")
+    if host in BLOCKED_HOSTS or host.endswith(".localhost") or host.endswith(".local"):
+        raise IntakeError(
+            "That event link points to a private or local address. "
+            + URL_FETCH_FALLBACK
+        )
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        _assert_public_ip(literal)
+        return parsed
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        raise IntakeError(URL_FETCH_FALLBACK)
+    if not infos:
+        raise IntakeError(URL_FETCH_FALLBACK)
+    for info in infos:
+        _assert_public_ip(ipaddress.ip_address(info[4][0]))
+    return parsed
+
+
+def _ld_types(node):
+    raw = node.get("@type") if isinstance(node, dict) else None
+    if isinstance(raw, list):
+        return {str(t).split("/")[-1] for t in raw}
+    if raw:
+        return {str(raw).split("/")[-1]}
+    return set()
+
+
+def _ld_nodes(data):
+    if isinstance(data, list):
+        for item in data:
+            yield from _ld_nodes(item)
+        return
+    if not isinstance(data, dict):
+        return
+    yield data
+    if "@graph" in data:
+        yield from _ld_nodes(data.get("@graph"))
+
+
+def _address_from_ld(value):
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, dict):
+        return ""
+    parts = [
+        value.get("streetAddress"),
+        value.get("addressLocality"),
+        value.get("addressRegion"),
+        value.get("postalCode"),
+    ]
+    return ", ".join(str(p).strip() for p in parts if p)
+
+
+def extract_page_metadata(html, source_url=""):
+    """Pull readable text plus OpenGraph / JSON-LD event and venue metadata."""
+    soup = _BS(html or "", "html.parser")
+    for tag in soup(["script", "style", "noscript", "svg"]):
+        tag.decompose()
+
+    def meta(*, prop=None, name=None):
+        if prop:
+            tag = soup.find("meta", attrs={"property": prop})
+        else:
+            tag = soup.find("meta", attrs={"name": name})
+        return (tag.get("content") or "").strip() if tag else ""
+
+    title = ""
+    if soup.title and soup.title.string:
+        title = soup.title.string.strip()
+    og = {
+        "title": meta(prop="og:title"),
+        "description": meta(prop="og:description"),
+        "url": meta(prop="og:url") or source_url,
+        "image": meta(prop="og:image"),
+        "site_name": meta(prop="og:site_name"),
+        "type": meta(prop="og:type"),
+    }
+    description = meta(name="description") or og["description"]
+
+    events, places = [], []
+    raw_soup = _BS(html or "", "html.parser")
+    for script in raw_soup.find_all("script", attrs={"type": "application/ld+json"}):
+        try:
+            data = json.loads(script.string or "")
+        except Exception:
+            continue
+        for node in _ld_nodes(data):
+            types = _ld_types(node)
+            if types & EVENT_LD_TYPES:
+                loc = node.get("location") if isinstance(node.get("location"), dict) else {}
+                events.append({
+                    "name": _clip(node.get("name")),
+                    "description": _clip(node.get("description")),
+                    "start": _clip(node.get("startDate")),
+                    "end": _clip(node.get("endDate")),
+                    "url": _clip(node.get("url")),
+                    "location_name": _clip(loc.get("name")),
+                    "address": _address_from_ld(loc.get("address") or node.get("address")),
+                })
+            if types & PLACE_LD_TYPES:
+                places.append({
+                    "name": _clip(node.get("name")),
+                    "description": _clip(node.get("description")),
+                    "address": _address_from_ld(node.get("address")),
+                    "url": _clip(node.get("url")),
+                    "telephone": _clip(node.get("telephone")),
+                })
+
+    text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True)).strip()
+    if len(text) > MAX_URL_TEXT_CHARS:
+        text = text[:MAX_URL_TEXT_CHARS] + "…"
+    return {
+        "url": source_url,
+        "title": og["title"] or title,
+        "description": description,
+        "opengraph": og,
+        "events": events[:8],
+        "places": places[:8],
+        "text": text,
+    }
+
+
+def fetch_event_url(url):
+    """Fetch a public event page and return extracted text/metadata."""
+    if not _FETCH:
+        raise IntakeError(URL_FETCH_FALLBACK)
+    current = (url or "").strip()
+    headers = {
+        "User-Agent": "DateKnight/1.0 (AI Intake event reader)",
+        "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    }
+    try:
+        for _ in range(MAX_URL_REDIRECTS + 1):
+            validate_public_http_url(current)
+            resp = _req.get(
+                current,
+                timeout=URL_TIMEOUT,
+                allow_redirects=False,
+                stream=True,
+                headers=headers,
+            )
+            if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+                location = resp.headers.get("Location")
+                resp.close()
+                if not location:
+                    raise IntakeError(URL_FETCH_FALLBACK)
+                current = urljoin(current, location)
+                continue
+            if resp.status_code >= 400:
+                resp.close()
+                raise IntakeError(URL_FETCH_FALLBACK)
+            chunks, total = [], 0
+            for chunk in resp.iter_content(chunk_size=16384):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > MAX_URL_BYTES:
+                    resp.close()
+                    raise IntakeError(
+                        "That event page is too large to read. " + URL_FETCH_FALLBACK
+                    )
+                chunks.append(chunk)
+            resp.close()
+            html = b"".join(chunks).decode(resp.encoding or "utf-8", errors="replace")
+            extracted = extract_page_metadata(html, source_url=current)
+            if not (extracted["text"] or extracted["title"] or extracted["events"] or extracted["places"]):
+                raise IntakeError(URL_FETCH_FALLBACK)
+            return extracted
+        raise IntakeError(URL_FETCH_FALLBACK)
+    except IntakeError:
+        raise
+    except Exception:
+        raise IntakeError(URL_FETCH_FALLBACK)
+
+
 def parse_extract_payload(req):
     """Validate an extract request from multipart form or JSON.
 
-    Returns {"images": [...], "notes": str, "region": str, "vibe": str}.
+    Returns {"images": [...], "notes": str, "region": str, "vibe": str, "url": str}.
     """
     images = []
     notes = ""
     region = ""
     vibe = ""
+    url = ""
 
     if req.content_type and "multipart/form-data" in req.content_type:
         notes = (req.form.get("notes") or "").strip()
         region = (req.form.get("region") or "").strip()
         vibe = (req.form.get("vibe") or "").strip()
+        url = (req.form.get("url") or req.form.get("event_url") or "").strip()
         files = req.files.getlist("images") or req.files.getlist("image") or []
         if not files:
             single = req.files.get("file")
@@ -207,6 +447,7 @@ def parse_extract_payload(req):
         notes = (data.get("notes") or data.get("text") or "").strip()
         region = (data.get("region") or "").strip()
         vibe = (data.get("vibe") or "").strip()
+        url = (data.get("url") or data.get("event_url") or "").strip()
         for item in data.get("images") or []:
             if isinstance(item, str):
                 raw_b64, media, filename = item, "", "image"
@@ -227,9 +468,11 @@ def parse_extract_payload(req):
         raise IntakeError("Pasted notes are too long")
     if len(images) > MAX_IMAGES:
         raise IntakeError(f"Please upload at most {MAX_IMAGES} images")
-    if not images and not notes:
-        raise IntakeError("Add a screenshot, flyer photo, or pasted event text")
-    return {"images": images, "notes": notes, "region": region, "vibe": vibe}
+    if url:
+        validate_public_http_url(url)
+    if not images and not notes and not url:
+        raise IntakeError("Add a screenshot, flyer photo, pasted event text, or event link")
+    return {"images": images, "notes": notes, "region": region, "vibe": vibe, "url": url}
 
 
 def _as_list(value):
@@ -356,8 +599,9 @@ def normalize_extraction(raw, fallback_region=""):
 # ── Claude extraction ────────────────────────────────────────────────────────
 
 EXTRACT_PROMPT = """You are the intake assistant for Date Knight, a curated date-package app.
-A designer uploaded screenshot(s), flyer photo(s), and/or pasted event text.
+A designer uploaded screenshot(s), flyer photo(s), pasted event text, and/or an event link.
 Extract ONE draft date package a couple could follow, plus every venue mentioned.
+This is a staging parse only — do not assume anything has been saved yet.
 
 Designer notes / region / vibe hints:
 {notes}
@@ -431,6 +675,19 @@ def extract_with_claude(client, model, payload):
         notes_bits.append(f"Vibe hint: {payload['vibe']}")
     if payload.get("notes"):
         notes_bits.append(payload["notes"])
+    page = payload.get("page") or {}
+    if page:
+        notes_bits.append("Event link: " + (page.get("url") or payload.get("url") or ""))
+        if page.get("title"):
+            notes_bits.append("Page title: " + page["title"])
+        if page.get("description"):
+            notes_bits.append("Page description: " + page["description"])
+        if page.get("events"):
+            notes_bits.append("JSON-LD events: " + json.dumps(page["events"]))
+        if page.get("places"):
+            notes_bits.append("JSON-LD places: " + json.dumps(page["places"]))
+        if page.get("text"):
+            notes_bits.append("Page text:\n" + page["text"])
     prompt = EXTRACT_PROMPT.format(notes="\n".join(notes_bits) or "None provided.")
 
     content = []
@@ -475,16 +732,26 @@ def _load_existing_locations(conn):
     return [loc_to_dict(r, staff=True) for r in rows]
 
 
+def _commit_mode(body):
+    mode = _clip((body or {}).get("commit_mode") or (body or {}).get("mode"), "both").lower()
+    if mode not in COMMIT_MODES:
+        raise IntakeError("commit_mode must be locations_only, package_only, or both")
+    return mode
+
+
 def save_draft(conn, user, body):
-    """Create venues as requested and insert an unpublished package."""
+    """Commit reviewed Intake fields. Extraction itself never writes here."""
     if not isinstance(body, dict):
         raise IntakeError("Draft payload must be a JSON object")
+    mode = _commit_mode(body)
     package = body.get("package") or {}
     venues = body.get("venues") or []
-    if not _clip(package.get("title")):
+    if mode != "locations_only" and not _clip(package.get("title")):
         raise IntakeError("Package title is required")
     if not isinstance(venues, list):
         raise IntakeError("venues must be a list")
+    if mode == "locations_only" and not venues:
+        raise IntakeError("Select at least one cleaned venue to save")
 
     loc_values = _CTX["loc_values"]
     pkg_values = _CTX["pkg_values"]
@@ -509,6 +776,9 @@ def save_draft(conn, user, body):
             continue
 
         if action == "link":
+            if mode == "locations_only":
+                skipped.append(venue.get("name") or f"venue {i + 1}")
+                continue
             loc_id = item.get("location_id") or (item.get("match") or {}).get("location_id")
             try:
                 loc_id = int(loc_id)
@@ -521,6 +791,11 @@ def save_draft(conn, user, body):
             linked.append(loc_id)
             continue
 
+        if mode == "package_only":
+            raise IntakeError(
+                "Draft Package only uses existing or linked venues. "
+                "Link or skip new venues, or choose Locations + Draft Package."
+            )
         if not venue["name"]:
             raise IntakeError("New venues need a name")
         lat, lng = item.get("lat"), item.get("lng")
@@ -549,6 +824,22 @@ def save_draft(conn, user, body):
         )
         index_to_location_id[i] = cur.lastrowid
         created.append(cur.lastrowid)
+
+    if mode == "locations_only":
+        if not created:
+            raise IntakeError("No new venues were selected to save")
+        created_rows = []
+        for loc_id in created:
+            row = conn.execute("SELECT * FROM locations WHERE id=?", (loc_id,)).fetchone()
+            created_rows.append(_CTX["loc_to_dict"](row, staff=True))
+        return {
+            "commit_mode": mode,
+            "package": None,
+            "created_locations": created_rows,
+            "created_location_ids": created,
+            "linked_location_ids": linked,
+            "skipped": skipped,
+        }
 
     timeline = []
     for step in package.get("timeline") or []:
@@ -611,6 +902,7 @@ def save_draft(conn, user, body):
     row = conn.execute("SELECT * FROM packages WHERE id=?", (cur.lastrowid,)).fetchone()
     pkg = _CTX["enrich_package"](_CTX["pkg_to_dict"](row), conn, staff=True)
     return {
+        "commit_mode": mode,
         "package": pkg,
         "created_location_ids": created,
         "linked_location_ids": linked,
@@ -643,6 +935,12 @@ def intake_extract():
     if not client:
         return jsonify({"error": MISSING_KEY_ERROR}), 503
 
+    if payload.get("url"):
+        try:
+            payload["page"] = fetch_event_url(payload["url"])
+        except IntakeError as e:
+            return jsonify({"error": e.message}), e.status
+
     try:
         raw = extract_with_claude(client, _CTX["ai_model"], payload)
         extracted = normalize_extraction(raw, payload.get("region") or "")
@@ -652,9 +950,12 @@ def intake_extract():
     with _CTX["db"]() as conn:
         existing = _load_existing_locations(conn)
     extracted["venues"] = attach_venue_matches(extracted["venues"], existing)
+    extracted["staged"] = True
     extracted["source"] = {
         "image_count": len(payload["images"]),
         "has_notes": bool(payload["notes"]),
+        "url": payload.get("url") or "",
+        "page_title": (payload.get("page") or {}).get("title") or "",
     }
     return jsonify(extracted)
 

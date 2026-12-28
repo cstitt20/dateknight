@@ -7,9 +7,11 @@ import pytest
 from ai_intake import (
     IntakeError,
     attach_venue_matches,
+    extract_page_metadata,
     match_venue,
     normalize_extraction,
     parse_extract_payload,
+    validate_public_http_url,
     venue_similarity,
 )
 
@@ -76,6 +78,19 @@ def test_venue_similarity_is_case_insensitive():
 def test_extract_payload_requires_image_or_text():
     with pytest.raises(IntakeError, match="screenshot"):
         parse_extract_payload(DummyRequest({}))
+
+
+def test_extract_payload_accepts_event_link_alone(monkeypatch):
+    monkeypatch.setattr(
+        "ai_intake.socket.getaddrinfo",
+        lambda *a, **k: [(0, 0, 0, "", ("93.184.216.34", 443))],
+    )
+    payload = parse_extract_payload(DummyRequest({
+        "url": "https://example.com/glenwood-nye",
+    }))
+    assert payload["url"] == "https://example.com/glenwood-nye"
+    assert payload["images"] == []
+    assert payload["notes"] == ""
 
 
 def test_extract_payload_accepts_pasted_text():
@@ -331,8 +346,317 @@ def test_existing_admin_and_customer_routes_still_work(client, staff_client):
     assert admin.status_code == 200
     assert b"Package Designer" in admin.data
     assert b"AI Intake" in admin.data
+    assert b"Event Link / URL" in admin.data
+    assert b"Save locations only" in admin.data
+    assert b"Save draft package only" in admin.data
+    assert b"staged review" in admin.data.lower() or b"Staged Intake review" in admin.data
 
     locs = staff_client.get("/api/locations")
     assert locs.status_code == 200
     pkgs = staff_client.get("/api/packages")
     assert pkgs.status_code == 200
+
+
+SAMPLE_EVENT_HTML = """
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Glenwood New Year's Eve</title>
+  <meta name="description" content="Family celebration and pool party" />
+  <meta property="og:title" content="Glenwood Springs NYE" />
+  <meta property="og:description" content="Noon Year's Eve through midnight" />
+  <meta property="og:url" content="https://example.com/nye" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Event",
+        "name": "Noon Year's Eve",
+        "startDate": "2026-12-31T12:00:00",
+        "description": "Free family celebration",
+        "location": {
+          "@type": "Place",
+          "name": "Glenwood Springs Community Center",
+          "address": {
+            "@type": "PostalAddress",
+            "streetAddress": "100 Wulfsohn Rd",
+            "addressLocality": "Glenwood Springs",
+            "addressRegion": "CO"
+          }
+        }
+      },
+      {
+        "@type": "LocalBusiness",
+        "name": "Glenwood Hot Springs Resort",
+        "address": "401 N River St, Glenwood Springs, CO",
+        "url": "https://hotspringspool.com"
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <h1>Highlights and Schedule</h1>
+  <p>Community Center Noon Year's Eve from 12 to 3 p.m.</p>
+</body>
+</html>
+"""
+
+
+def test_url_validation_blocks_ssrf_targets():
+    blocked = [
+        "ftp://example.com/event",
+        "file:///etc/passwd",
+        "http://localhost/admin",
+        "http://127.0.0.1/",
+        "http://127.0.0.1:5175/admin",
+        "http://10.0.0.8/secret",
+        "http://192.168.1.20/event",
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::1]/",
+        "https://user:pass@example.com/event",
+    ]
+    for url in blocked:
+        with pytest.raises(IntakeError):
+            validate_public_http_url(url)
+
+
+def test_url_validation_allows_public_https(monkeypatch):
+    monkeypatch.setattr(
+        "ai_intake.socket.getaddrinfo",
+        lambda *a, **k: [(0, 0, 0, "", ("93.184.216.34", 443))],
+    )
+    parsed = validate_public_http_url("https://example.com/events/nye")
+    assert parsed.hostname == "example.com"
+
+
+def test_url_validation_blocks_hostname_that_resolves_privately(monkeypatch):
+    monkeypatch.setattr(
+        "ai_intake.socket.getaddrinfo",
+        lambda *a, **k: [(0, 0, 0, "", ("10.1.2.3", 443))],
+    )
+    with pytest.raises(IntakeError, match="private or local"):
+        validate_public_http_url("https://internal.example/event")
+
+
+def test_html_and_jsonld_extraction():
+    meta = extract_page_metadata(SAMPLE_EVENT_HTML, source_url="https://example.com/nye")
+    assert meta["title"] == "Glenwood Springs NYE"
+    assert meta["description"] == "Family celebration and pool party"
+    assert meta["opengraph"]["description"] == "Noon Year's Eve through midnight"
+    assert meta["opengraph"]["title"] == "Glenwood Springs NYE"
+    assert any(e["name"] == "Noon Year's Eve" for e in meta["events"])
+    assert any(p["name"] == "Glenwood Hot Springs Resort" for p in meta["places"])
+    assert "Community Center" in meta["text"]
+    event = next(e for e in meta["events"] if e["name"] == "Noon Year's Eve")
+    assert "Wulfsohn" in event["address"]
+
+
+def test_extract_with_event_link_uses_fetched_page(staff_client, monkeypatch):
+    import ai_intake
+
+    monkeypatch.setattr(
+        "ai_intake.socket.getaddrinfo",
+        lambda *a, **k: [(0, 0, 0, "", ("93.184.216.34", 443))],
+    )
+    monkeypatch.setattr(
+        ai_intake,
+        "fetch_event_url",
+        lambda url: extract_page_metadata(SAMPLE_EVENT_HTML, source_url=url),
+    )
+
+    captured = {}
+
+    def fake_extract(client, model, payload):
+        captured["page"] = payload.get("page")
+        captured["url"] = payload.get("url")
+        return {
+            "package": {
+                "title": "Glenwood NYE from link",
+                "category": "kid-friendly",
+                "timeline": [{"venue_index": 0, "venue_name": "Glenwood Springs Community Center",
+                              "time": "12:00 PM", "description": "Noon Year's Eve"}],
+            },
+            "venues": [{"name": "Glenwood Springs Community Center", "type": "venue"}],
+        }
+
+    monkeypatch.setattr(ai_intake, "extract_with_claude", fake_extract)
+    ai_intake._CTX["ai_client"] = lambda: object()
+
+    import server
+    with server.db() as conn:
+        before_locs = conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0]
+        before_pkgs = conn.execute("SELECT COUNT(*) FROM packages").fetchone()[0]
+
+    res = staff_client.post("/api/ai/intake/extract", json={
+        "url": "https://example.com/nye",
+    })
+    assert res.status_code == 200, res.get_json()
+    data = res.get_json()
+    assert data["staged"] is True
+    assert data["package"]["title"] == "Glenwood NYE from link"
+    assert captured["url"] == "https://example.com/nye"
+    assert captured["page"]["events"]
+
+    with server.db() as conn:
+        after_locs = conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0]
+        after_pkgs = conn.execute("SELECT COUNT(*) FROM packages").fetchone()[0]
+    assert after_locs == before_locs
+    assert after_pkgs == before_pkgs
+
+
+def test_extract_url_fetch_error_is_graceful(staff_client, monkeypatch):
+    import ai_intake
+
+    monkeypatch.setattr(
+        "ai_intake.socket.getaddrinfo",
+        lambda *a, **k: [(0, 0, 0, "", ("93.184.216.34", 443))],
+    )
+
+    def boom(url):
+        raise IntakeError(ai_intake.URL_FETCH_FALLBACK)
+
+    monkeypatch.setattr(ai_intake, "fetch_event_url", boom)
+    ai_intake._CTX["ai_client"] = lambda: object()
+    res = staff_client.post("/api/ai/intake/extract", json={"url": "https://example.com/blocked"})
+    assert res.status_code == 400
+    err = res.get_json()["error"]
+    assert "screenshot" in err.lower()
+    assert "paste" in err.lower()
+
+
+def _ensure_hot_springs(server):
+    with server.db() as conn:
+        row = conn.execute(
+            "SELECT id FROM locations WHERE name=?",
+            ("Glenwood Hot Springs Resort",),
+        ).fetchone()
+        if row:
+            return row["id"]
+        cur = conn.execute(
+            """INSERT INTO locations (name,type,address,region,setting,created_at)
+               VALUES (?,?,?,?,?,?)""",
+            ("Glenwood Hot Springs Resort", "activity",
+             "401 N River St, Glenwood Springs, CO",
+             "Glenwood Springs, CO", "mixed", "2026-12-28T00:00:00"),
+        )
+        return cur.lastrowid
+
+
+def test_commit_locations_only(staff_client, monkeypatch):
+    import ai_intake
+    import server
+
+    monkeypatch.setattr(ai_intake, "_geocode_address", lambda q: (39.55, -107.32))
+    with server.db() as conn:
+        before_pkgs = conn.execute("SELECT COUNT(*) FROM packages").fetchone()[0]
+
+    res = staff_client.post("/api/ai/intake/save-draft", json={
+        "commit_mode": "locations_only",
+        "venues": [{
+            "action": "create",
+            "venue": {
+                "name": "Intake Only Community Center",
+                "type": "venue",
+                "address": "Glenwood Springs, CO",
+                "region": "Glenwood Springs, CO",
+            },
+        }],
+    })
+    assert res.status_code == 201, res.get_json()
+    data = res.get_json()
+    assert data["commit_mode"] == "locations_only"
+    assert data["package"] is None
+    assert data["created_location_ids"]
+    with server.db() as conn:
+        after_pkgs = conn.execute("SELECT COUNT(*) FROM packages").fetchone()[0]
+        row = conn.execute("SELECT name FROM locations WHERE id=?",
+                           (data["created_location_ids"][0],)).fetchone()
+    assert after_pkgs == before_pkgs
+    assert row["name"] == "Intake Only Community Center"
+
+
+def test_commit_package_only_uses_linked_venues(staff_client):
+    import server
+
+    existing_id = _ensure_hot_springs(server)
+    with server.db() as conn:
+        before_locs = conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0]
+
+    res = staff_client.post("/api/ai/intake/save-draft", json={
+        "commit_mode": "package_only",
+        "package": {
+            "title": "Linked Venues NYE Draft",
+            "category": "kid-friendly",
+            "timeline": [{"venue_index": 0, "time": "7:00 PM", "notes": "Pool party"}],
+        },
+        "venues": [{
+            "action": "link",
+            "location_id": existing_id,
+            "venue": {"name": "Glenwood Hot Springs Resort"},
+        }],
+    })
+    assert res.status_code == 201, res.get_json()
+    data = res.get_json()
+    assert data["package"]["published"] == 0
+    assert data["created_location_ids"] == []
+    assert existing_id in data["linked_location_ids"]
+    with server.db() as conn:
+        after_locs = conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0]
+        row = conn.execute("SELECT published FROM packages WHERE id=?",
+                           (data["package"]["id"],)).fetchone()
+    assert after_locs == before_locs
+    assert row["published"] == 0
+
+
+def test_commit_package_only_rejects_new_venues(staff_client):
+    res = staff_client.post("/api/ai/intake/save-draft", json={
+        "commit_mode": "package_only",
+        "package": {
+            "title": "Should not create venues",
+            "timeline": [{"venue_index": 0, "time": "7:00 PM", "notes": "Nope"}],
+        },
+        "venues": [{
+            "action": "create",
+            "venue": {"name": "Brand New Intake Venue", "type": "venue"},
+        }],
+    })
+    assert res.status_code == 400
+    assert "linked" in res.get_json()["error"].lower()
+
+
+def test_commit_both_creates_locations_and_unpublished_package(staff_client, monkeypatch):
+    import ai_intake
+    import server
+
+    monkeypatch.setattr(ai_intake, "_geocode_address", lambda q: (39.55, -107.32))
+    existing_id = _ensure_hot_springs(server)
+    res = staff_client.post("/api/ai/intake/save-draft", json={
+        "commit_mode": "both",
+        "package": {
+            "title": "Both Mode NYE Draft",
+            "category": "kid-friendly",
+            "timeline": [
+                {"venue_index": 0, "time": "12:00 PM", "notes": "Noon party"},
+                {"venue_index": 1, "time": "7:00 PM", "notes": "Pool party"},
+            ],
+        },
+        "venues": [
+            {"action": "create", "venue": {
+                "name": "Both Mode Community Center",
+                "type": "venue",
+                "address": "Glenwood Springs, CO",
+            }},
+            {"action": "link", "location_id": existing_id,
+             "venue": {"name": "Glenwood Hot Springs Resort"}},
+        ],
+    })
+    assert res.status_code == 201, res.get_json()
+    data = res.get_json()
+    assert data["commit_mode"] == "both"
+    assert data["package"]["published"] == 0
+    assert data["created_location_ids"]
+    assert existing_id in data["linked_location_ids"]
+    assert len(data["package"]["timeline"]) == 2
+
