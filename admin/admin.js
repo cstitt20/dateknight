@@ -464,17 +464,21 @@ const Admin = (() => {
         return;
       }
       grid.innerHTML = photos.map(p => `
-        <div class="ai-photo-thumb" data-url="${esc(p.url)}" onclick="Admin.selectPhoto('${esc(p.url)}')" title="${esc(p.label)}">
+        <div class="ai-photo-thumb" data-url="${esc(p.url)}" title="${esc(p.label)}">
           <img src="${esc(p.url)}" alt="${esc(p.label)}" loading="lazy" onerror="this.closest('.ai-photo-thumb').style.display='none'" />
           <span class="photo-label">${esc(p.label)}</span>
         </div>
       `).join("");
+      grid.querySelectorAll(".ai-photo-thumb").forEach(el => {
+        el.addEventListener("click", () => selectPhoto(el.dataset.url || ""));
+      });
     } catch {
       grid.innerHTML = '<p class="ai-note">Could not load photos.</p>';
     }
   }
 
   function selectPhoto(url) {
+    if (!/^https?:\/\//i.test(url || "")) return;
     document.getElementById("loc-photo").value = url;
     document.querySelectorAll(".ai-photo-thumb").forEach(el => {
       el.classList.toggle("selected", el.dataset.url === url);

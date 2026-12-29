@@ -54,8 +54,9 @@ except ImportError:
 
 # ── App ───────────────────────────────────────────────────────────────────────
 
-app = Flask(__name__, static_folder=BASE)
-CORS(app, supports_credentials=True)
+app = Flask(__name__, static_folder=None)
+# Same-origin pages call /api; do not open credentialed cross-origin access.
+CORS(app, supports_credentials=False, origins=[])
 
 def _load_secret_key():
     env_key = (os.environ.get("DATEKNIGHT_SECRET_KEY") or "").strip()
@@ -182,17 +183,30 @@ def admin_root():
     return send_from_directory(os.path.join(BASE, "admin"), "index.html")
 
 
+ADMIN_STATIC = {"admin.css", "admin.js", "ai-intake.js", "index.html"}
+ROOT_STATIC = {"styles.css", "app.js", "index.html"}
+UPLOAD_NAME_RE = re.compile(r"^reel_[A-Za-z0-9]+\.(mp4|webm|mov|m4v)$")
+
+
 @app.route("/admin/<path:p>")
 def admin_static(p):
+    if p not in ADMIN_STATIC:
+        abort(404)
     return send_from_directory(os.path.join(BASE, "admin"), p)
+
+
+@app.route("/uploads/<name>")
+def uploaded_file(name):
+    if not UPLOAD_NAME_RE.match(name or ""):
+        abort(404)
+    return send_from_directory(UPLOAD_DIR, name)
 
 
 @app.route("/<path:p>")
 def root_static(p):
-    full = os.path.join(BASE, p)
-    if os.path.isfile(full):
-        return send_from_directory(BASE, p)
-    abort(404)
+    if p not in ROOT_STATIC:
+        abort(404)
+    return send_from_directory(BASE, p)
 
 
 # ── Auth API ──────────────────────────────────────────────────────────────────
@@ -330,7 +344,7 @@ def couple_invite():
             code = conn.execute("SELECT invite_code FROM couples WHERE id=?",
                                 (couple_id,)).fetchone()["invite_code"]
         else:
-            code = secrets.token_hex(3).upper()
+            code = secrets.token_hex(8).upper()
             cur = conn.execute(
                 "INSERT INTO couples (invite_code,created_at) VALUES (?,?)",
                 (code, datetime.utcnow().isoformat()),
@@ -923,12 +937,19 @@ def ai_photos():
     hdrs = {"User-Agent": "Mozilla/5.0 (compatible; DateKnightBot/1.0)"}
 
     def _add(url, label, source):
-        if url and url.startswith("http") and not any(p["url"] == url for p in photos):
-            photos.append({"url": url, "label": label, "source": source})
+        if not url or not (url.startswith("https://") or url.startswith("http://")):
+            return
+        if any(p["url"] == url for p in photos):
+            return
+        photos.append({"url": url, "label": label, "source": source})
 
     if _SCRAPE and website:
         try:
-            resp = _req.get(website, timeout=8, headers=hdrs)
+            from ai_intake import validate_public_http_url
+            validate_public_http_url(website)
+            resp = _req.get(website, timeout=8, headers=hdrs, allow_redirects=False)
+            if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+                raise ValueError("redirect blocked")
             soup = _BS(resp.text, "html.parser")
             og = soup.find("meta", property="og:image")
             if og:
