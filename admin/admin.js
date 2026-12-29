@@ -89,6 +89,7 @@ const Admin = (() => {
     if (name === "builder")  renderLibrary();
     if (name === "packages") loadPackagesTab();
     if (name === "users")    loadUsersTab();
+    if (name === "intake" && typeof AiIntake !== "undefined") AiIntake.onShow();
   }
 
   // ── Dashboard ─────────────────────────────────────────────────────────────
@@ -1173,6 +1174,7 @@ const Admin = (() => {
     removeTimelineItem, savePackage, resetBuilder, applySuggestion, checkVideoLength,
     uploadVideo, openPreview, closePreview,
     editPackage, togglePublish, deletePackage, duplicatePackage,
+    loadLocations, toast,
     aiComplete, selectPhoto, deepDive,
     openAiDraft, closeAiDraft, runAiDraft, runResearch,
     openUserModal, closeUserModal, saveUser, toggleUserActive,

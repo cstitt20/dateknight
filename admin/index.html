@@ -59,6 +59,10 @@
       <span class="nav-icon">🗓</span>
       <span class="nav-label">Package Designer</span>
     </button>
+    <button class="nav-item" data-tab="intake" onclick="Admin.switchTab('intake')">
+      <span class="nav-icon">✨</span>
+      <span class="nav-label">AI Intake</span>
+    </button>
     <button class="nav-item" data-tab="packages" onclick="Admin.switchTab('packages')">
       <span class="nav-icon">📦</span>
       <span class="nav-label">Packages</span>
@@ -269,6 +273,151 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- TAB: AI INTAKE (additive companion to Package Designer) -->
+  <div id="tab-intake" class="tab-panel">
+    <div class="page-header">
+      <div class="page-header-left">
+        <h1 class="page-title">AI Intake</h1>
+        <p class="page-desc">Parse a screenshot, idea, picture, pasted text, or event link into a staged review. Nothing is added to Venues or Packages until you clean the fields and commit.</p>
+      </div>
+      <button class="btn-outline" onclick="Admin.switchTab('builder')">Open Manual Designer</button>
+    </div>
+
+    <div id="intake-key-banner" class="intake-banner" style="display:none"></div>
+    <div class="intake-banner intake-stage-banner">
+      Extraction only fills this Intake review. Locations and packages stay unchanged until you explicitly save cleaned fields.
+    </div>
+
+    <div class="intake-layout">
+      <section class="intake-card">
+        <h2 class="card-title">Source</h2>
+        <p class="card-desc">Use any mix of screenshot, picture, idea text, or event link. PNG, JPG, or WebP — drag and drop, browse, or paste with Ctrl+V / Cmd+V.</p>
+
+        <div id="intake-dropzone" class="intake-dropzone" tabindex="0">
+          <div class="intake-dropzone-icon">🖼</div>
+          <div class="intake-dropzone-title">Drop screenshots or flyers here</div>
+          <div class="intake-dropzone-sub">or click to choose files · paste from the clipboard</div>
+          <input type="file" id="intake-file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+        </div>
+        <div id="intake-previews" class="intake-previews"></div>
+
+        <div class="field" style="margin-top:14px">
+          <label class="field-label">Event Link / URL <span class="field-hint">— optional; can stand alone or combine with images and notes</span></label>
+          <input type="url" id="intake-url" class="field-input" placeholder="https://example.com/event" />
+        </div>
+        <div class="field">
+          <label class="field-label">Idea, pasted text, notes, region, or vibe <span class="field-hint">— optional if you uploaded an image or added a link</span></label>
+          <textarea id="intake-notes" class="field-input field-textarea" rows="5" placeholder="Paste event copy, or add hints like: Glenwood Springs, New Year's Eve, keep it festive but not too late…"></textarea>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="field-label">Region hint</label>
+            <input type="text" id="intake-region" class="field-input" placeholder="e.g. Glenwood Springs, CO" />
+          </div>
+          <div class="field">
+            <label class="field-label">Vibe hint</label>
+            <input type="text" id="intake-vibe" class="field-input" placeholder="e.g. festive, family-friendly" />
+          </div>
+        </div>
+
+        <div class="intake-actions">
+          <button class="btn-ghost" type="button" onclick="AiIntake.reset()">Clear</button>
+          <button class="btn-primary" type="button" id="intake-extract-btn" onclick="AiIntake.extract()">Parse into Intake</button>
+        </div>
+        <div id="intake-status" class="intake-status" style="display:none"></div>
+        <div id="intake-error" class="intake-error" style="display:none"></div>
+      </section>
+
+      <section class="intake-card" id="intake-review" style="display:none">
+        <div class="builder-form-header">
+          <div>
+            <h2 class="card-title">Staged Intake review</h2>
+            <p class="card-desc">These fields live only in Intake. Clean them first, then choose whether to save locations, an unpublished package, or both.</p>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field span-2">
+            <label class="field-label">Package Title</label>
+            <input type="text" id="intake-title" class="field-input" />
+          </div>
+          <div class="field">
+            <label class="field-label">Category</label>
+            <select id="intake-category" class="field-input">
+              <option value="romantic">🌹 Romantic</option>
+              <option value="fancy">✨ Fancy</option>
+              <option value="adventure">🧗 Adventure</option>
+              <option value="day-trip">🚗 Day Trip</option>
+              <option value="kid-friendly">🎠 Kid Friendly</option>
+              <option value="free">💚 Free</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label">Setting</label>
+            <select id="intake-setting" class="field-input">
+              <option value="mixed">Indoor + Outdoor</option>
+              <option value="indoor">Indoor</option>
+              <option value="outdoor">Outdoor</option>
+            </select>
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Tagline</label>
+            <input type="text" id="intake-tagline" class="field-input" />
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Description</label>
+            <textarea id="intake-description" class="field-input field-textarea" rows="3"></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label">Estimated Cost</label>
+            <input type="text" id="intake-cost" class="field-input" />
+          </div>
+          <div class="field">
+            <label class="field-label">Duration</label>
+            <input type="text" id="intake-duration" class="field-input" />
+          </div>
+          <div class="field">
+            <label class="field-label">Duration (hours)</label>
+            <input type="number" id="intake-duration-hours" class="field-input" step="0.5" />
+          </div>
+          <div class="field">
+            <label class="field-label">Region</label>
+            <input type="text" id="intake-pkg-region" class="field-input" />
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Seasons</label>
+            <div class="season-checks" id="intake-seasons">
+              <label><input type="checkbox" value="spring" /> 🌸 Spring</label>
+              <label><input type="checkbox" value="summer" /> ☀️ Summer</label>
+              <label><input type="checkbox" value="fall" /> 🍂 Fall</label>
+              <label><input type="checkbox" value="winter" /> ❄️ Winter</label>
+            </div>
+          </div>
+          <div class="field span-2">
+            <label class="field-label">Before You Go <span class="field-hint">— one item per line</span></label>
+            <textarea id="intake-prep" class="field-input field-textarea" rows="3"></textarea>
+          </div>
+        </div>
+
+        <h3 class="card-title" style="margin:8px 0 10px">Venues</h3>
+        <div id="intake-venues" class="intake-venues"></div>
+
+        <h3 class="card-title" style="margin:18px 0 10px">Timeline</h3>
+        <div id="intake-timeline" class="intake-timeline"></div>
+
+        <div class="intake-commit">
+          <p class="card-desc">Commit only after review. Packages are always saved unpublished.</p>
+          <div class="intake-actions">
+            <button class="btn-outline" type="button" id="intake-save-locations-btn" onclick="AiIntake.saveDraft('locations_only')">Save locations only</button>
+            <button class="btn-outline" type="button" id="intake-save-package-btn" onclick="AiIntake.saveDraft('package_only')">Save draft package only</button>
+            <button class="btn-outline" type="button" id="intake-save-btn" onclick="AiIntake.saveDraft('both')">Save locations + draft package</button>
+            <button class="btn-primary" type="button" id="intake-save-open-btn" onclick="AiIntake.saveDraft('both', true)">Save &amp; Open in Manual Designer</button>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 
@@ -555,5 +704,6 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="admin.js"></script>
+<script src="ai-intake.js"></script>
 </body>
 </html>
