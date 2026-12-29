@@ -9,9 +9,10 @@ import os
 import json
 import re
 import secrets
-import sqlite3
 from datetime import datetime
 from functools import wraps
+
+from db_compat import USING_POSTGRES, connect as db_connect
 
 from flask import Flask, jsonify, request, send_from_directory, abort, session
 from flask_cors import CORS
@@ -56,13 +57,39 @@ except ImportError:
 app = Flask(__name__, static_folder=BASE)
 CORS(app, supports_credentials=True)
 
-_secret_path = os.path.join(BASE, ".secret_key")
-if os.path.isfile(_secret_path):
-    app.secret_key = open(_secret_path).read().strip()
-else:
-    app.secret_key = secrets.token_hex(32)
-    with open(_secret_path, "w") as f:
-        f.write(app.secret_key)
+def _load_secret_key():
+    env_key = (os.environ.get("DATEKNIGHT_SECRET_KEY") or "").strip()
+    if env_key:
+        return env_key
+    if USING_POSTGRES:
+        from init_db import init_db as _boot
+        _boot()
+        conn = db_connect(DB)
+        try:
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key=?", ("secret_key",)
+            ).fetchone()
+            if row:
+                return row["value"] if not isinstance(row, tuple) else row[0]
+            key = secrets.token_hex(32)
+            conn.execute(
+                "INSERT INTO app_settings (key,value) VALUES (?,?)",
+                ("secret_key", key),
+            )
+            conn.commit()
+            return key
+        finally:
+            conn.close()
+    secret_path = os.path.join(BASE, ".secret_key")
+    if os.path.isfile(secret_path):
+        return open(secret_path).read().strip()
+    key = secrets.token_hex(32)
+    with open(secret_path, "w") as f:
+        f.write(key)
+    return key
+
+
+app.secret_key = _load_secret_key()
 
 # ── DB helpers ────────────────────────────────────────────────────────────────
 
@@ -73,11 +100,7 @@ INTERNAL_LOC_FIELDS = ("contact_name", "contact_email", "contact_phone",
 
 
 def db():
-    conn = sqlite3.connect(DB)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    return db_connect(DB)
 
 
 def _parse_json_fields(d, fields):
@@ -1118,5 +1141,8 @@ if __name__ == "__main__":
     print("\n  Date Knight running:")
     print(f"  Customer site   ->  http://localhost:{port}")
     print(f"  Designer portal ->  http://localhost:{port}/admin\n")
-    app.run(host="0.0.0.0" if os.environ.get("PORT") else "127.0.0.1",
-            port=port, debug=not os.environ.get("PORT"), use_reloader=False)
+    if os.environ.get("PORT") or os.environ.get("DATEKNIGHT_PRODUCTION"):
+        from waitress import serve
+        serve(app, host="0.0.0.0", port=port)
+    else:
+        app.run(host="127.0.0.1", port=port, debug=True, use_reloader=False)
