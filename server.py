@@ -92,6 +92,39 @@ def _load_secret_key():
 
 app.secret_key = _load_secret_key()
 
+_REWRITE_PREFIXES = ("/api/index.py", "/api/index")
+
+
+class RestoreRewrittenPath:
+    """Some hosts rewrite every URL to the function path before Flask sees it."""
+
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        path = environ.get("PATH_INFO") or ""
+        for prefix in _REWRITE_PREFIXES:
+            if path == prefix or path.startswith(prefix + "/"):
+                path = path[len(prefix):] or "/"
+                break
+        if path in ("", "/"):
+            for key in (
+                "HTTP_X_FORWARDED_URI",
+                "HTTP_X_INVOKE_PATH",
+                "HTTP_X_VERCEL_ORIGINAL_PATH",
+                "RAW_URI",
+                "REQUEST_URI",
+            ):
+                raw = (environ.get(key) or "").split("?", 1)[0]
+                if raw.startswith("/") and not raw.startswith("/api/index"):
+                    path = raw
+                    break
+        environ["PATH_INFO"] = path or "/"
+        return self.wsgi_app(environ, start_response)
+
+
+app.wsgi_app = RestoreRewrittenPath(app.wsgi_app)
+
 # ── DB helpers ────────────────────────────────────────────────────────────────
 
 JSON_LOC_FIELDS = ("tags",)
