@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
+from urllib.parse import urlparse
 
 from flask import Response, abort, request
 
@@ -23,8 +25,24 @@ def _esc(value):
     return html.escape(str(value or ""), quote=True)
 
 
+DEFAULT_PUBLIC_BASE_URL = "https://date-knight.apps.grok.bot"
+
+
+def public_base_url():
+    """Absolute public origin. Never use the internal host the platform forwards."""
+    configured = (os.environ.get("PUBLIC_BASE_URL") or DEFAULT_PUBLIC_BASE_URL).strip().rstrip("/")
+    if configured and "://" not in configured:
+        configured = "https://" + configured
+    public_host = (urlparse(configured).hostname or "").lower()
+    forwarded = (request.headers.get("X-Forwarded-Host") or "").split(",")[0].strip().lower()
+    forwarded = forwarded.split(":")[0]
+    if forwarded and forwarded != public_host:
+        return configured
+    return configured
+
+
 def _origin():
-    return request.url_root.rstrip("/")
+    return public_base_url()
 
 
 def _slug(title):

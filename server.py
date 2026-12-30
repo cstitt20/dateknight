@@ -205,9 +205,16 @@ require_login = require_role()
 
 # ── Static serving ────────────────────────────────────────────────────────────
 
+def _public_index():
+    from seo import DEFAULT_PUBLIC_BASE_URL, public_base_url
+    html = open(os.path.join(BASE, "index.html"), encoding="utf8").read()
+    html = html.replace(DEFAULT_PUBLIC_BASE_URL, public_base_url())
+    return html
+
+
 @app.route("/")
 def frontend():
-    return send_from_directory(BASE, "index.html")
+    return _public_index()
 
 
 def _customer_blocked_from_admin():
@@ -218,7 +225,7 @@ def _customer_blocked_from_admin():
 @app.route("/join")
 @app.route("/portal")
 def customer_pages():
-    return send_from_directory(BASE, "index.html")
+    return _public_index()
 
 
 @app.route("/admin")
