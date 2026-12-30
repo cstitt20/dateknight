@@ -317,4 +317,10 @@ CREATE TABLE IF NOT EXISTS ai_audit (
     detail      TEXT NOT NULL,
     created_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS funnel_events (
+    id         SERIAL PRIMARY KEY,
+    step       TEXT NOT NULL,
+    user_id    INTEGER,
+    created_at TEXT NOT NULL
+);
 """

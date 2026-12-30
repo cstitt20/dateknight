@@ -21,7 +21,7 @@ const App = (() => {
   let packages = [];
   let siteContent = null;
   const DEFAULT_HEADLINE = "Your perfect date, already planned.";
-  const DEFAULT_SUB = "Curated date packages designed for couples across the Denver metro and Front Range. Pick a vibe, follow the steps, and enjoy the moment.";
+  const DEFAULT_SUB = "Curated date packages for Denver date night and Castle Rock date night. Pick a vibe, follow the steps, and enjoy the moment.";
   let savedIds = new Set();
   let currentCategory = null;
   let authMode = "login";
@@ -56,6 +56,8 @@ const App = (() => {
     if (!route) { location.href = "/"; return; }
     if (route.startsWith("date/")) { location.href = datePath(parseInt(route.slice(5))); return; }
     if (route === "about") { location.href = "/about"; return; }
+    if (route === "join") { location.href = "/join"; return; }
+    if (route === "portal") { location.href = "/portal"; return; }
     location.hash = "#/" + route;
   }
   function goBack()  { go(""); }
@@ -74,6 +76,12 @@ const App = (() => {
     if (detailMap) { detailMap.remove(); detailMap = null; }
     if (pathDate) {
       showDetail(parseInt(pathDate[1]));
+    } else if (location.pathname === "/join") {
+      showView("join");
+      startJoin();
+    } else if (location.pathname === "/portal") {
+      showView("portal");
+      renderPortal();
     } else if (hash === "list") {
       showView("list"); renderList();
     } else {
@@ -556,8 +564,10 @@ const App = (() => {
 
   function renderNavAuth() {
     const el = document.getElementById("nav-auth");
+    const join = document.getElementById("nav-join");
+    if (join) join.hidden = !!(user && user.role === "customer");
     el.innerHTML = user
-      ? `<button class="nav-user" onclick="App.go('list')" title="Our List">♥ ${esc(user.name.split(" ")[0])}</button>
+      ? `${user.role === "customer" ? `<a class="nav-user" href="/portal">My portal</a>` : `<button class="nav-user" onclick="App.go('list')" title="Our List">♥ ${esc(user.name.split(" ")[0])}</button>`}
          <button class="nav-btn nav-signout" onclick="App.logout()">Sign Out</button>`
       : `<button class="btn-primary nav-signin" onclick="App.openAuth('login')">Sign In</button>`;
   }
@@ -643,10 +653,11 @@ const App = (() => {
   }
 
   async function leaveCouple() {
-    if (!confirm("Unlink from your partner? Your saves stay with you.")) return;
+    if (!confirm("Unlink this partnership? Either partner can do this. Saved dates stay, and paid access from a partner ends.")) return;
     await api("/couple/leave", { method: "POST" });
     await refreshMe();
     renderList();
+    if (location.pathname === "/portal") renderPortal();
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -682,9 +693,183 @@ const App = (() => {
       const title = document.getElementById("hero-title");
       if (title) title.textContent = siteContent.hero_headline;
     }
-    if (siteContent.hero_subheadline && siteContent.hero_subheadline !== DEFAULT_SUB) {
+    if (siteContent.hero_subheadline && siteContent.hero_subheadline !== DEFAULT_SUB
+        && !/Front Range/i.test(siteContent.hero_subheadline)) {
       const sub = document.getElementById("hero-sub");
       if (sub) sub.textContent = siteContent.hero_subheadline;
+    }
+  }
+
+  function showJoinStep(step) {
+    ["plan", "account", "onboard"].forEach(name => {
+      const el = document.getElementById("join-step-" + name);
+      if (el) el.hidden = name !== step;
+    });
+  }
+
+  async function startJoin() {
+    if (user && user.role === "customer") {
+      if (user.onboarding_done) { location.href = "/portal"; return; }
+      showJoinStep("onboard");
+      return;
+    }
+    showJoinStep("plan");
+    try { await api("/funnel", { method: "POST", body: { step: "join_clicked" } }); } catch {}
+  }
+
+  function joinContinue() {
+    showJoinStep("account");
+  }
+
+  async function submitJoinAccount(event) {
+    event.preventDefault();
+    const err = document.getElementById("join-account-error");
+    err.textContent = "";
+    try {
+      await api("/auth/signup", { method: "POST", body: {
+        name: document.getElementById("join-name").value.trim(),
+        email: document.getElementById("join-email").value.trim(),
+        password: document.getElementById("join-password").value,
+      }});
+      await refreshMe();
+      await api("/account", { method: "PATCH", body: {
+        notify_plus: document.getElementById("join-notify-plus").checked,
+        notify_date_box: document.getElementById("join-notify-box").checked,
+      }});
+      showJoinStep("onboard");
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  }
+
+  function selectedKinds() {
+    return [...document.querySelectorAll("input[name=join-kind]:checked")].map(el => el.value);
+  }
+
+  async function submitOnboarding(event) {
+    event.preventDefault();
+    const err = document.getElementById("join-onboard-error");
+    err.textContent = "";
+    try {
+      await api("/account", { method: "PATCH", body: {
+        home_area: document.getElementById("join-area").value,
+        date_kinds: selectedKinds(),
+        budget: document.getElementById("join-budget").value,
+        setting: document.getElementById("join-setting").value,
+        complete_onboarding: true,
+      }});
+      location.href = "/portal";
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  }
+
+  function skipOnboarding() {
+    location.href = "/portal";
+  }
+
+  async function renderPortal() {
+    const wrap = document.getElementById("portal-content");
+    if (!user) {
+      wrap.innerHTML = `<p>Sign in or <a href="/join">join</a> to open your portal.</p>`;
+      return;
+    }
+    if (user.role !== "customer") {
+      wrap.innerHTML = `<p>This portal is for customer accounts. Staff tools stay in the Designer portal.</p>`;
+      return;
+    }
+    let account = user;
+    let saves = [];
+    let recs = [];
+    try { account = await api("/account"); } catch {}
+    try { saves = await api("/saves"); } catch {}
+    let recError = "";
+    try { recs = await api("/recommendations"); } catch (e) { recError = e.message; }
+    const kinds = account.date_kinds || [];
+    wrap.innerHTML = `
+      <section class="portal-card">
+        <h2>Your plan</h2>
+        <p>Your own plan is <strong>${esc(account.own_plan || "free")}</strong>. Effective access is <strong>${esc(account.effective_plan || "free")}</strong>${account.plan_source === "partner" ? ", from your partner " + esc(account.partner_name || "") : ", from your own plan"}.</p>
+        <p>Plus ($14.99/mo) and Date Box ($39.99/mo) are coming soon. Payments are not available yet.</p>
+        <label><input type="checkbox" id="portal-notify-plus" ${account.notify_plus ? "checked" : ""} /> Notify me about Plus</label>
+        <label><input type="checkbox" id="portal-notify-box" ${account.notify_date_box ? "checked" : ""} /> Notify me about Date Box</label>
+      </section>
+      <section class="portal-card">
+        <h2>Saved dates</h2>
+        <p>${account.partner_name ? "Shared with " + esc(account.partner_name) : "Your list is private until you link a partner."}</p>
+        <div class="package-grid">${saves.length ? saves.map(p => pkgCard(p)).join("") : "<p>Nothing saved yet.</p>"}</div>
+      </section>
+      <section class="portal-card">
+        <h2>Recommended for you</h2>
+        <div class="package-grid">${recError ? `<p>${esc(recError)}</p>` : (recs.length ? recs.map(p => pkgCard(p)).join("") : "<p>Save a preference to get recommendations.</p>")}</div>
+      </section>
+      <section class="portal-card">
+        <h2>Partner</h2>
+        <p>${account.partner_name ? "Linked with " + esc(account.partner_name) + ". One partner at a time." : "You can link one partner."}</p>
+        <button class="btn-outline" type="button" onclick="App.openCouple()">${account.partner_name ? "Manage partner link" : "Invite your partner"}</button>
+        ${account.partner_name ? `<button class="btn-ghost" type="button" onclick="App.leaveCouple()">Unlink partner</button>` : ""}
+      </section>
+      <section class="portal-card">
+        <h2>Account settings</h2>
+        <form id="portal-settings" class="join-form">
+          <input class="field-input" id="portal-name" value="${esc(account.name || "")}" />
+          <input class="field-input" id="portal-email" type="email" value="${esc(account.email || "")}" />
+          <select class="field-input" id="portal-area">
+            <option value="">No home area</option>
+            <option value="denver" ${account.home_area === "denver" ? "selected" : ""}>Denver</option>
+            <option value="castle-rock" ${account.home_area === "castle-rock" ? "selected" : ""}>Castle Rock</option>
+          </select>
+          <select class="field-input" id="portal-budget">
+            <option value="">Any budget</option>
+            <option value="free" ${account.budget === "free" ? "selected" : ""}>Free</option>
+            <option value="low" ${account.budget === "low" ? "selected" : ""}>Under $50</option>
+            <option value="mid" ${account.budget === "mid" ? "selected" : ""}>$50–$150</option>
+            <option value="high" ${account.budget === "high" ? "selected" : ""}>$150+</option>
+          </select>
+          <select class="field-input" id="portal-setting">
+            <option value="either">Either</option>
+            <option value="indoor" ${account.setting === "indoor" ? "selected" : ""}>Indoor</option>
+            <option value="outdoor" ${account.setting === "outdoor" ? "selected" : ""}>Outdoor</option>
+          </select>
+          <div class="join-kinds">
+            ${["romantic","fancy","adventure","day-trip","kid-friendly","free"].map(k =>
+              `<label><input type="checkbox" name="portal-kind" value="${k}" ${kinds.includes(k) ? "checked" : ""} /> ${k}</label>`).join("")}
+          </div>
+          <input class="field-input" id="portal-current" type="password" placeholder="Current password, if changing it" autocomplete="current-password" />
+          <input class="field-input" id="portal-password" type="password" placeholder="New password" autocomplete="new-password" />
+          <button class="btn-primary" type="submit">Save settings</button>
+          <p id="portal-status" class="auth-error"></p>
+        </form>
+      </section>`;
+    document.getElementById("portal-settings").addEventListener("submit", savePortalSettings);
+  }
+
+  async function savePortalSettings(event) {
+    event.preventDefault();
+    const status = document.getElementById("portal-status");
+    status.textContent = "";
+    const body = {
+      name: document.getElementById("portal-name").value.trim(),
+      email: document.getElementById("portal-email").value.trim(),
+      home_area: document.getElementById("portal-area").value,
+      budget: document.getElementById("portal-budget").value,
+      setting: document.getElementById("portal-setting").value,
+      date_kinds: [...document.querySelectorAll("input[name=portal-kind]:checked")].map(el => el.value),
+      notify_plus: document.getElementById("portal-notify-plus").checked,
+      notify_date_box: document.getElementById("portal-notify-box").checked,
+    };
+    const password = document.getElementById("portal-password").value;
+    if (password) {
+      body.password = password;
+      body.current_password = document.getElementById("portal-current").value;
+    }
+    try {
+      await api("/account", { method: "PATCH", body });
+      await refreshMe();
+      status.textContent = "Saved.";
+      renderPortal();
+    } catch (e) {
+      status.textContent = e.message;
     }
   }
 
@@ -704,5 +889,6 @@ const App = (() => {
     toggleSave, sharePackage,
     openAuth, closeAuth, setAuthMode, submitAuth, logout,
     openCouple, closeCouple, getInviteCode, joinCouple, leaveCouple,
+    joinContinue, submitJoinAccount, submitOnboarding, skipOnboarding,
   };
 })();

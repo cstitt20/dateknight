@@ -142,6 +142,12 @@ CREATE TABLE IF NOT EXISTS ai_audit (
     detail      TEXT NOT NULL,
     created_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS funnel_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    step       TEXT NOT NULL,
+    user_id    INTEGER,
+    created_at TEXT NOT NULL
+);
 """
 
 def _seed_users():
@@ -252,6 +258,29 @@ def load_seed_json(conn):
     return True
 
 
+USER_PREF_COLUMNS = (
+    ("home_area", "TEXT DEFAULT ''"),
+    ("date_kinds", "TEXT DEFAULT '[]'"),
+    ("pref_budget", "TEXT DEFAULT ''"),
+    ("pref_setting", "TEXT DEFAULT ''"),
+    ("notify_plus", "INTEGER DEFAULT 0"),
+    ("notify_date_box", "INTEGER DEFAULT 0"),
+    ("onboarding_done", "INTEGER DEFAULT 0"),
+    ("plan", "TEXT DEFAULT 'free'"),
+)
+
+
+def _ensure_customer_columns(conn):
+    if USING_POSTGRES:
+        for name, decl in USER_PREF_COLUMNS:
+            conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {name} {decl}")
+        return
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(users)")]
+    for name, decl in USER_PREF_COLUMNS:
+        if name not in cols:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {name} {decl}")
+
+
 def init_db():
     now = datetime.utcnow().isoformat()
     conn = connect(DB)
@@ -265,6 +294,7 @@ def init_db():
             pkg_cols = [r[1] for r in conn.execute("PRAGMA table_info(packages)")]
             if "video_url" not in pkg_cols:
                 conn.execute("ALTER TABLE packages ADD COLUMN video_url TEXT DEFAULT ''")
+        _ensure_customer_columns(conn)
 
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             seed_users = _seed_users()

@@ -48,3 +48,14 @@ def test_sitemap_robots_and_llms(client):
     home = client.get("/")
     assert b'name="description"' in home.data
     assert b"Organization" in home.data
+    assert b"Front Range" not in home.data
+    denver = client.get("/denver-date-night")
+    castle = client.get("/castle-rock-date-night")
+    assert denver.status_code == 200
+    assert castle.status_code == 200
+    assert b"Denver date night" in denver.data
+    assert b"Castle Rock date night" in castle.data
+    assert b"/denver-date-night" in sitemap.data
+    assert b"/castle-rock-date-night" in sitemap.data
+    assert "Front Range" not in llms
+    assert "denver-date-night" in llms

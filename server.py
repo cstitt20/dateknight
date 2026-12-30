@@ -14,7 +14,7 @@ from functools import wraps
 
 from db_compat import USING_POSTGRES, connect as db_connect
 
-from flask import Flask, jsonify, request, send_from_directory, abort, session
+from flask import Flask, jsonify, request, send_from_directory, abort, session, redirect
 from flask_cors import CORS
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -177,9 +177,22 @@ def frontend():
     return send_from_directory(BASE, "index.html")
 
 
+def _customer_blocked_from_admin():
+    user = current_user()
+    return user is not None and user["role"] == "customer"
+
+
+@app.route("/join")
+@app.route("/portal")
+def customer_pages():
+    return send_from_directory(BASE, "index.html")
+
+
 @app.route("/admin")
 @app.route("/admin/")
 def admin_root():
+    if _customer_blocked_from_admin():
+        return redirect("/portal")
     return send_from_directory(os.path.join(BASE, "admin"), "index.html")
 
 
@@ -190,6 +203,8 @@ UPLOAD_NAME_RE = re.compile(r"^reel_[A-Za-z0-9]+\.(mp4|webm|mov|m4v)$")
 
 @app.route("/admin/<path:p>")
 def admin_static(p):
+    if _customer_blocked_from_admin():
+        return redirect("/portal")
     if p not in ADMIN_STATIC:
         abort(404)
     return send_from_directory(os.path.join(BASE, "admin"), p)
@@ -229,6 +244,10 @@ def signup():
         )
         session["uid"] = cur.lastrowid
         row = conn.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
+        conn.execute(
+            "INSERT INTO funnel_events (step,user_id,created_at) VALUES (?,?,?)",
+            ("account_created", row["id"], datetime.utcnow().isoformat()),
+        )
     return jsonify(user_to_dict(row)), 201
 
 
@@ -268,6 +287,9 @@ def me():
             ).fetchone()
             if p:
                 d["partner"] = p["name"]
+        if user["role"] == "customer":
+            from customer_portal import effective_access
+            d.update(effective_access(conn, user))
     return jsonify({"user": d})
 
 
@@ -332,6 +354,11 @@ def update_user(user_id):
             return jsonify({"error": "The last super admin cannot be demoted or deactivated"}), 400
         conn.execute("UPDATE users SET name=?, role=?, active=? WHERE id=?",
                      (name, role, active, user_id))
+        if "plan" in d:
+            plan = (d.get("plan") or "free").strip().lower()
+            if plan not in ("free", "plus", "datebox"):
+                return jsonify({"error": "Plan must be free, plus, or datebox"}), 400
+            conn.execute("UPDATE users SET plan=? WHERE id=?", (plan, user_id))
         if d.get("password"):
             if len(d["password"]) < 6:
                 return jsonify({"error": "Password must be 6+ characters"}), 400
@@ -350,6 +377,11 @@ def couple_invite():
     with db() as conn:
         couple_id = user["couple_id"]
         if couple_id:
+            members = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE couple_id=?", (couple_id,)
+            ).fetchone()[0]
+            if members >= 2:
+                return jsonify({"error": "You can link only one partner at a time. Unlink first."}), 409
             code = conn.execute("SELECT invite_code FROM couples WHERE id=?",
                                 (couple_id,)).fetchone()["invite_code"]
         else:
@@ -374,10 +406,19 @@ def couple_join():
                               (code,)).fetchone()
         if not couple:
             return jsonify({"error": "Invalid invite code"}), 404
+        if request.user["couple_id"]:
+            mine = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE couple_id=?",
+                (request.user["couple_id"],),
+            ).fetchone()[0]
+            if mine >= 2:
+                return jsonify({"error": "You can link only one partner at a time. Unlink first."}), 409
         members = conn.execute("SELECT COUNT(*) FROM users WHERE couple_id=?",
                                (couple["id"],)).fetchone()[0]
         if members >= 2:
-            return jsonify({"error": "That couple already has two members"}), 409
+            return jsonify({"error": "You can link only one partner at a time. That invite is already linked."}), 409
+        if request.user["couple_id"] == couple["id"]:
+            return jsonify({"error": "You are already using this invite."}), 409
         conn.execute("UPDATE users SET couple_id=? WHERE id=?",
                      (couple["id"], request.user["id"]))
         conn.execute("UPDATE saves SET couple_id=? WHERE user_id=?",
@@ -392,9 +433,16 @@ def couple_join():
 @app.route("/api/couple/leave", methods=["POST"])
 @require_login
 def couple_leave():
+    user = request.user
     with db() as conn:
-        conn.execute("UPDATE users SET couple_id=NULL WHERE id=?", (request.user["id"],))
-        conn.execute("UPDATE saves SET couple_id=NULL WHERE user_id=?", (request.user["id"],))
+        couple_id = user["couple_id"]
+        if couple_id:
+            members = conn.execute(
+                "SELECT id FROM users WHERE couple_id=?", (couple_id,)
+            ).fetchall()
+            for member in members:
+                conn.execute("UPDATE users SET couple_id=NULL WHERE id=?", (member["id"],))
+                conn.execute("UPDATE saves SET couple_id=NULL WHERE user_id=?", (member["id"],))
     return jsonify({"ok": True})
 
 
@@ -736,6 +784,12 @@ def stats():
             "couples":     one("SELECT COUNT(*) FROM couples"),
             "saves_total": one("SELECT COUNT(*) FROM saves"),
         }
+        if request.user["role"] == "admin":
+            data["funnel"] = {
+                "join_clicked": one("SELECT COUNT(*) FROM funnel_events WHERE step='join_clicked'"),
+                "account_created": one("SELECT COUNT(*) FROM funnel_events WHERE step='account_created'"),
+                "onboarding_completed": one("SELECT COUNT(*) FROM funnel_events WHERE step='onboarding_completed'"),
+            }
         data["top_saved"] = [
             {"title": r["title"], "saves": r["n"], "id": r["id"]}
             for r in conn.execute(
@@ -1150,6 +1204,15 @@ _register_seo(app, {
     "db": db,
     "pkg_to_dict": pkg_to_dict,
     "enrich": enrich_package,
+})
+
+from customer_portal import register_customer_portal as _register_portal
+_register_portal(app, {
+    "db": db,
+    "current_user": current_user,
+    "user_to_dict": user_to_dict,
+    "pkg_to_dict": pkg_to_dict,
+    "enrich_package": enrich_package,
 })
 
 from ai_intake import register_ai_intake as _register_ai_intake

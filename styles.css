@@ -578,15 +578,26 @@ a { color: var(--red); }
 .seo-card h2 { font-size: 20px; }
 .seo-map { height: 280px; border-radius: 16px; margin: 12px 0 20px; background: #eee; }
 .seo-nav a { display: inline-flex; align-items: center; min-height: 44px; margin-right: 8px; }
-.nav-logo, .nav-btn { text-decoration: none; }
+.nav-logo, .nav-btn, .nav-user { text-decoration: none; }
+.nav-join { color: var(--red); font-weight: 700; }
+.area-links, .join-section { padding: 28px 0 12px; }
+.area-link-row, .join-invite-inner { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.area-link-row .seo-card { flex: 1 1 240px; text-decoration: none; color: inherit; }
+.join-container, .portal-container { padding: 36px 28px 64px; }
+.join-form, .portal-card { display: flex; flex-direction: column; gap: 10px; }
+.portal-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin: 14px 0; }
+.join-kinds { display: flex; flex-wrap: wrap; gap: 10px; border: 0; padding: 0; }
+.join-notify { display: block; margin-top: 8px; font-size: 13px; }
+.join-partner { margin-top: 22px; }
 
 @media (max-width: 760px) {
   .nav { padding: 10px 14px; gap: 8px; flex-wrap: nowrap; }
   .nav-links { justify-content: flex-end; flex-wrap: wrap; }
   .nav-logo span { font-size: 13px; letter-spacing: 1px; }
-  .nav-btn, .nav-signin, .btn-primary, .btn-outline, .filter-select, .reel-arrow {
+  .nav-btn, .nav-signin, .nav-join, .btn-primary, .btn-outline, .filter-select, .reel-arrow {
     min-height: 44px;
   }
+  .nav-join { display: inline-flex; align-items: center; }
   .container { padding: 0 16px; }
   .hero-inner { padding: 48px 16px 56px; }
   .hero-title { font-size: clamp(32px, 9vw, 42px); }
