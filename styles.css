@@ -580,6 +580,7 @@ a { color: var(--red); }
 .seo-nav a { display: inline-flex; align-items: center; min-height: 44px; margin-right: 8px; }
 .nav-logo, .nav-btn, .nav-user { text-decoration: none; }
 .nav-join { color: var(--red); font-weight: 700; }
+.nav-join[hidden] { display: none; }
 .area-links, .join-section { padding: 28px 0 12px; }
 .area-link-row, .join-invite-inner { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .area-link-row .seo-card { flex: 1 1 240px; text-decoration: none; color: inherit; }
@@ -594,10 +595,11 @@ a { color: var(--red); }
   .nav { padding: 10px 14px; gap: 8px; flex-wrap: nowrap; }
   .nav-links { justify-content: flex-end; flex-wrap: wrap; }
   .nav-logo span { font-size: 13px; letter-spacing: 1px; }
-  .nav-btn, .nav-signin, .nav-join, .btn-primary, .btn-outline, .filter-select, .reel-arrow {
+  .nav-btn, .nav-signin, .nav-join, .nav-user, .btn-primary, .btn-outline, .filter-select, .reel-arrow {
     min-height: 44px;
   }
-  .nav-join { display: inline-flex; align-items: center; }
+  .nav-join, .nav-user { display: inline-flex; align-items: center; }
+  .nav-logo span { white-space: nowrap; }
   .container { padding: 0 16px; }
   .hero-inner { padding: 48px 16px 56px; }
   .hero-title { font-size: clamp(32px, 9vw, 42px); }
