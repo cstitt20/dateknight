@@ -114,7 +114,11 @@ const Admin = (() => {
       { n: s.couples,     label: "Couples",        icon: "💑" },
       { n: s.saves_total, label: "Dates Saved",    icon: "♥" },
       { n: s.team,        label: "Team",           icon: "🛡" },
-    ].map(c => `
+    ].concat(s.funnel ? [
+      { n: s.funnel.join_clicked, label: "Join clicked", icon: "➡️" },
+      { n: s.funnel.account_created, label: "Accounts created", icon: "👤" },
+      { n: s.funnel.onboarding_completed, label: "Onboarding done", icon: "✅" },
+    ] : []).map(c => `
       <div class="stat-card">
         <span class="stat-icon">${c.icon}</span>
         <span class="stat-n">${c.n}</span>
@@ -1077,7 +1081,7 @@ const Admin = (() => {
         <div class="user-avatar">${esc((u.name || "?")[0].toUpperCase())}</div>
         <div class="user-body">
           <div class="user-name">${esc(u.name)} ${u.id === me.id ? '<span class="you-badge">you</span>' : ""}</div>
-          <div class="user-meta">${esc(u.email)}${u.couple_id ? " · 💑 coupled" : ""}</div>
+          <div class="user-meta">${esc(u.email)}${u.couple_id ? " · 💑 coupled" : ""}${u.plan ? " · " + esc(u.plan) : ""}</div>
         </div>
         <span class="role-pill role-${u.role}">${ROLE_LABELS[u.role] || u.role}</span>
         <span class="status-pill ${u.active ? "published" : "draft"}">${u.active ? "Active" : "Deactivated"}</span>
@@ -1100,6 +1104,7 @@ const Admin = (() => {
     document.getElementById("user-password").value = "";
     document.getElementById("user-password").placeholder = id ? "Leave blank to keep current password" : "Temporary password (6+ chars)";
     document.getElementById("user-role").value = u?.role || "designer";
+    document.getElementById("user-plan").value = u?.plan || "free";
     document.getElementById("user-modal").classList.add("open");
   }
   function closeUserModal() { document.getElementById("user-modal").classList.remove("open"); }
@@ -1111,6 +1116,7 @@ const Admin = (() => {
       email:    document.getElementById("user-email").value.trim(),
       password: document.getElementById("user-password").value,
       role:     document.getElementById("user-role").value,
+      plan:     document.getElementById("user-plan").value,
     };
     try {
       if (id) {

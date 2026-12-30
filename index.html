@@ -3,17 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Date Knight — Denver & the Front Range</title>
-  <meta name="description" content="Curated date packages for couples in Denver, Castle Rock, and the Colorado Front Range. Browse romantic, adventure, fancy, day trip, kid-friendly, and free dates." />
-  <link rel="canonical" href="/" />
-  <meta property="og:title" content="Date Knight — Denver & the Front Range" />
-  <meta property="og:description" content="Curated date packages for couples in Denver, Castle Rock, and the Colorado Front Range." />
+  <title>Date Knight — Denver date night & Castle Rock date night</title>
+  <meta name="description" content="Curated date packages for Denver date night and Castle Rock date night in Colorado. Browse romantic, adventure, fancy, day trip, kid-friendly, and free dates." />
+  <link rel="canonical" href="https://date-knight.apps.grok.bot/" />
+  <meta property="og:title" content="Date Knight — Denver date night & Castle Rock date night" />
+  <meta property="og:description" content="Curated date packages for Denver date night and Castle Rock date night in Colorado." />
+  <meta property="og:url" content="https://date-knight.apps.grok.bot/" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary" />
   <script type="application/ld+json">
   {"@context":"https://schema.org","@graph":[
-    {"@type":"Organization","name":"Date Knight","url":"/","areaServed":["Denver","Castle Rock","Colorado Front Range"]},
-    {"@type":"WebSite","name":"Date Knight","url":"/","description":"Curated date packages for couples in Denver, Castle Rock, and the Colorado Front Range."}
+    {"@type":"Organization","name":"Date Knight","url":"https://date-knight.apps.grok.bot/","areaServed":[{"@type":"City","name":"Denver"},{"@type":"City","name":"Castle Rock"}]},
+    {"@type":"WebSite","name":"Date Knight","url":"https://date-knight.apps.grok.bot/","description":"Curated date packages for Denver date night and Castle Rock date night in Colorado."}
   ]}
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -39,6 +40,7 @@
       <button onclick="App.go('')" class="nav-btn" id="nav-home">Browse Dates</button>
       <button onclick="App.go('list')" class="nav-btn" id="nav-list">Our List <span id="nav-list-count" class="nav-badge" style="display:none"></span></button>
       <a href="/about" class="nav-btn" id="nav-about">How It Works</a>
+      <a href="/join" class="nav-btn nav-join" id="nav-join">Join</a>
       <div id="nav-auth"><button class="btn-primary nav-signin" onclick="App.openAuth('login')">Sign In</button></div>
     </nav>
   </header>
@@ -52,9 +54,9 @@
         <div class="hero-skyline" aria-hidden="true"></div>
         <div class="hero-inner">
           <div class="hero-content">
-            <p class="hero-eyebrow">Denver · Castle Rock · Colorado Front Range</p>
+            <p class="hero-eyebrow">Denver date night · Castle Rock date night</p>
             <h1 class="hero-title" id="hero-title">Your perfect date,<br><em>already planned.</em></h1>
-            <p class="hero-sub" id="hero-sub">Curated date packages designed for couples across the Denver metro and Front Range. Pick a vibe, follow the steps, and enjoy the moment.</p>
+            <p class="hero-sub" id="hero-sub">Curated date packages for Denver date night and Castle Rock date night. Pick a vibe, follow the steps, and enjoy the moment.</p>
             <div class="hero-cta">
               <button class="btn-primary btn-lg" onclick="document.getElementById('categories').scrollIntoView({behavior:'smooth'})">Explore Date Ideas</button>
               <button class="btn-surprise" onclick="App.surpriseMe()">🎲 Surprise Us</button>
@@ -124,6 +126,27 @@
           <div class="reel-dots" id="reel-dots"></div>
         </div>
       </section>
+
+      <section class="area-links" id="area-links">
+        <div class="container">
+          <h2 class="section-title">Date night by area</h2>
+          <p class="section-sub">Published dates grouped from the stops and descriptions already in Date Knight.</p>
+          <div class="area-link-row">
+            <a class="seo-card" href="/denver-date-night"><h3>Denver date night</h3><p>See published dates in and around Denver.</p></a>
+            <a class="seo-card" href="/castle-rock-date-night"><h3>Castle Rock date night</h3><p>See published dates in and around Castle Rock.</p></a>
+          </div>
+        </div>
+      </section>
+
+      <section class="join-section" id="join-invite">
+        <div class="container join-invite-inner">
+          <div>
+            <h2 class="section-title">Join Date Knight</h2>
+            <p class="section-sub">Save dates, share a list with your partner, and get recommendations. Free to start.</p>
+          </div>
+          <a class="btn-outline" href="/join">See how joining works</a>
+        </div>
+      </section>
     </div>
 
     <!-- DETAIL -->
@@ -152,7 +175,7 @@
             <div class="step-num">1</div>
             <div>
               <h3>Pick your vibe</h3>
-              <p>Browse date packages by category — Romantic, Adventure, Fancy, Day Trip, Kid-Friendly, or Free. Every package is curated for the Denver metro and Front Range.</p>
+              <p>Browse date packages by category — Romantic, Adventure, Fancy, Day Trip, Kid-Friendly, or Free. Every package is curated for Denver date night and Castle Rock date night.</p>
             </div>
           </div>
           <div class="about-step">
@@ -208,12 +231,108 @@
       </div>
     </div>
 
+    <!-- JOIN -->
+    <div id="view-join" class="view">
+      <div class="container join-container">
+        <p class="section-sub"><a href="/">← Back to dates</a></p>
+        <div id="join-step-plan">
+          <h1 class="about-title">Join Date Knight</h1>
+          <p class="section-sub">Start on Free. Paid plans are not available yet.</p>
+          <div class="membership-grid">
+            <div class="mem-card mem-popular">
+              <h3>Free</h3>
+              <p>Save dates, share a list with your partner, and browse published packages.</p>
+              <span class="mem-price">Available now</span>
+            </div>
+            <div class="mem-card">
+              <h3>Plus</h3>
+              <p>Coming soon. Unlimited date packages and personalized suggestions.</p>
+              <span class="mem-price">$14.99 / mo · coming soon</span>
+              <label class="join-notify"><input type="checkbox" id="join-notify-plus" /> Notify me</label>
+            </div>
+            <div class="mem-card">
+              <h3>Date Box</h3>
+              <p>Coming soon. A date kit delivered for the night you pick.</p>
+              <span class="mem-price">$39.99 / mo · coming soon</span>
+              <label class="join-notify"><input type="checkbox" id="join-notify-box" /> Notify me</label>
+            </div>
+          </div>
+          <button class="btn-primary" type="button" onclick="App.joinContinue()">Continue</button>
+        </div>
+        <div id="join-step-account" hidden>
+          <h1 class="about-title">Create your account</h1>
+          <form id="join-account-form" class="join-form" onsubmit="App.submitJoinAccount(event)">
+            <input class="field-input" id="join-name" placeholder="Your name" autocomplete="name" required />
+            <input class="field-input" id="join-email" type="email" placeholder="Email" autocomplete="email" required />
+            <input class="field-input" id="join-password" type="password" placeholder="Password" autocomplete="new-password" required />
+            <button class="btn-primary" type="submit">Create account</button>
+            <p id="join-account-error" class="auth-error"></p>
+          </form>
+          <p class="section-sub">Already have an account? <button class="btn-ghost" type="button" onclick="App.openAuth('login')">Sign in</button></p>
+        </div>
+        <div id="join-step-onboard" hidden>
+          <h1 class="about-title">A few preferences</h1>
+          <p class="section-sub">Optional. You can skip this and change it later in your portal.</p>
+          <form id="join-onboard-form" class="join-form" onsubmit="App.submitOnboarding(event)">
+            <label>Home area
+              <select class="field-input" id="join-area">
+                <option value="">No preference</option>
+                <option value="denver">Denver</option>
+                <option value="castle-rock">Castle Rock</option>
+              </select>
+            </label>
+            <fieldset class="join-kinds">
+              <legend>Kinds of dates you like</legend>
+              <label><input type="checkbox" name="join-kind" value="romantic" /> Romantic</label>
+              <label><input type="checkbox" name="join-kind" value="fancy" /> Fancy</label>
+              <label><input type="checkbox" name="join-kind" value="adventure" /> Adventure</label>
+              <label><input type="checkbox" name="join-kind" value="day-trip" /> Day trip</label>
+              <label><input type="checkbox" name="join-kind" value="kid-friendly" /> Kid-friendly</label>
+              <label><input type="checkbox" name="join-kind" value="free" /> Free</label>
+            </fieldset>
+            <label>Budget
+              <select class="field-input" id="join-budget">
+                <option value="">Any budget</option>
+                <option value="free">Free</option>
+                <option value="low">Under $50</option>
+                <option value="mid">$50–$150</option>
+                <option value="high">$150+</option>
+              </select>
+            </label>
+            <label>Indoor or outdoor
+              <select class="field-input" id="join-setting">
+                <option value="either">Either</option>
+                <option value="indoor">Indoor</option>
+                <option value="outdoor">Outdoor</option>
+              </select>
+            </label>
+            <button class="btn-primary" type="submit">Save and open my portal</button>
+            <button class="btn-outline" type="button" onclick="App.skipOnboarding()">Skip for now</button>
+            <p id="join-onboard-error" class="auth-error"></p>
+          </form>
+          <div class="join-partner">
+            <h2>Invite your partner</h2>
+            <p class="section-sub">Optional. Share your code, or enter theirs.</p>
+            <button class="btn-outline" type="button" onclick="App.openCouple()">Couple up</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PORTAL -->
+    <div id="view-portal" class="view">
+      <div class="container portal-container">
+        <h1 class="about-title">Your Date Knight</h1>
+        <div id="portal-content"></div>
+      </div>
+    </div>
+
   </main>
 
   <footer class="footer">
     <div class="container">
       <span class="footer-logo">♞ Date Knight</span>
-      <span class="footer-tagline">Date Night, Made Easy · Denver & the Colorado Front Range</span>
+      <span class="footer-tagline">Date Night, Made Easy · <a href="/denver-date-night">Denver date night</a> · <a href="/castle-rock-date-night">Castle Rock date night</a> · <a href="/join">Join</a></span>
     </div>
   </footer>
 

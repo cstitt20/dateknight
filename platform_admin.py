@@ -11,13 +11,18 @@ from werkzeug.security import generate_password_hash
 DEFAULT_SITE = {
     "hero_headline": "Your perfect date, already planned.",
     "hero_subheadline": (
-        "Curated date packages designed for couples across the Denver metro "
-        "and Front Range. Pick a vibe, follow the steps, and enjoy the moment."
+        "Curated date packages for Denver date night and Castle Rock date night. "
+        "Pick a vibe, follow the steps, and enjoy the moment."
     ),
     "announcement": "",
     "featured_ids": [],
     "ai_mode_creators": False,
 }
+
+OLD_SUBHEADLINE = (
+    "Curated date packages designed for couples across the Denver metro "
+    "and Front Range. Pick a vibe, follow the steps, and enjoy the moment."
+)
 
 INVITE_MESSAGES = {
     "expired": "This invite has expired. Ask the Date Knight admin for a new link.",
@@ -66,6 +71,8 @@ def site_content(conn):
     data["ai_mode_creators"] = bool(data.get("ai_mode_creators"))
     data["hero_headline"] = (data.get("hero_headline") or DEFAULT_SITE["hero_headline"]).strip()
     data["hero_subheadline"] = (data.get("hero_subheadline") or DEFAULT_SITE["hero_subheadline"]).strip()
+    if data["hero_subheadline"] == OLD_SUBHEADLINE:
+        data["hero_subheadline"] = DEFAULT_SITE["hero_subheadline"]
     data["announcement"] = (data.get("announcement") or "").strip()
     return data
 

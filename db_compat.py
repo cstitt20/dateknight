@@ -13,7 +13,10 @@ DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
 USING_POSTGRES = bool(DATABASE_URL)
 
 _INSERT_RE = re.compile(r"^\s*INSERT\s+", re.IGNORECASE)
+_INSERT_TABLE_RE = re.compile(r"INSERT\s+INTO\s+([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
 _OR_IGNORE_RE = re.compile(r"INSERT\s+OR\s+IGNORE\s+", re.IGNORECASE)
+# app_settings is keyed by `key` and has no `id` column.
+_TABLES_WITHOUT_ID = {"app_settings"}
 
 
 class Row(dict):
@@ -100,7 +103,13 @@ class PostgresConnection:
         sql = _OR_IGNORE_RE.sub("INSERT ", sql)
         converted = _qmark_to_percent(sql)
         lastrowid = None
-        if _INSERT_RE.match(sql) and "RETURNING" not in sql.upper():
+        table_match = _INSERT_TABLE_RE.search(sql)
+        table = table_match.group(1).lower() if table_match else ""
+        if (
+            _INSERT_RE.match(sql)
+            and "RETURNING" not in sql.upper()
+            and table not in _TABLES_WITHOUT_ID
+        ):
             converted = converted.rstrip().rstrip(";") + " RETURNING id"
             cur = self._raw.execute(converted, params or None)
             row = cur.fetchone()
@@ -316,5 +325,11 @@ CREATE TABLE IF NOT EXISTS ai_audit (
     action      TEXT NOT NULL,
     detail      TEXT NOT NULL,
     created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS funnel_events (
+    id         SERIAL PRIMARY KEY,
+    step       TEXT NOT NULL,
+    user_id    INTEGER,
+    created_at TEXT NOT NULL
 );
 """
