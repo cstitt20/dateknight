@@ -91,7 +91,16 @@ const AiIntake = (() => {
     bound = true;
     const zone = $("intake-dropzone");
     const input = $("intake-file");
-    zone.addEventListener("click", () => input.click());
+    zone.addEventListener("click", e => {
+      if (e.target.closest("#intake-camera-btn")) return;
+      input.click();
+    });
+    const cameraBtn = $("intake-camera-btn");
+    const camera = $("intake-camera");
+    if (cameraBtn && camera) {
+      cameraBtn.addEventListener("click", e => { e.stopPropagation(); camera.click(); });
+      camera.addEventListener("change", () => { addFiles(camera.files); camera.value = ""; });
+    }
     zone.addEventListener("keydown", e => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); }
     });

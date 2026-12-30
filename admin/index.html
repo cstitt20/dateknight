@@ -312,7 +312,9 @@
           <div class="intake-dropzone-icon">🖼</div>
           <div class="intake-dropzone-title">Drop screenshots or flyers here</div>
           <div class="intake-dropzone-sub">or click to choose files · paste from the clipboard</div>
-          <input type="file" id="intake-file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+          <button type="button" class="btn-outline btn-sm" id="intake-camera-btn" style="margin-top:10px">Take photo</button>
+          <input type="file" id="intake-file" accept="image/*" multiple hidden />
+          <input type="file" id="intake-camera" accept="image/*" capture="environment" hidden />
         </div>
         <div id="intake-previews" class="intake-previews"></div>
 

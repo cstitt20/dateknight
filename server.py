@@ -1145,6 +1145,13 @@ _register_ai_mode(app, {
     "pkg_to_dict": pkg_to_dict,
 })
 
+from seo import register_seo as _register_seo
+_register_seo(app, {
+    "db": db,
+    "pkg_to_dict": pkg_to_dict,
+    "enrich": enrich_package,
+})
+
 from ai_intake import register_ai_intake as _register_ai_intake
 _register_ai_intake(app, {
     "db": db,
