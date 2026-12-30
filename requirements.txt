@@ -4,3 +4,4 @@ waitress
 anthropic
 requests
 beautifulsoup4
+psycopg[binary]

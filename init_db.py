@@ -12,6 +12,8 @@ from datetime import datetime
 
 from werkzeug.security import generate_password_hash
 
+from db_compat import PG_SCHEMA, USING_POSTGRES, connect
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.environ.get("DATEKNIGHT_DB") or os.path.join(BASE, "dateknight.db")
 SANDBOX_DB = os.path.normpath(os.path.join(BASE, "..", "Sandbox", "dateplace.db"))
@@ -90,13 +92,78 @@ CREATE TABLE IF NOT EXISTS saves (
 );
 """
 
+# Added after the original schema so existing SQLite databases pick up new tables.
+EXTRA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS creator_invites (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    token       TEXT NOT NULL UNIQUE,
+    name        TEXT DEFAULT '',
+    email       TEXT DEFAULT '',
+    expires_at  TEXT,
+    used_at     TEXT,
+    used_by     INTEGER,
+    revoked_at  TEXT,
+    created_by  INTEGER,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_threads (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    title       TEXT DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id   INTEGER NOT NULL,
+    role        TEXT NOT NULL,
+    content     TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_proposals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id   INTEGER,
+    user_id     INTEGER NOT NULL,
+    tool_name   TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    created_at  TEXT NOT NULL,
+    decided_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS ai_audit (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    proposal_id INTEGER,
+    action      TEXT NOT NULL,
+    detail      TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+"""
+
 def _seed_users():
     # (name, email, password, role) — passwords are random per install and
     # printed once at first seed; change them in the Team tab after login.
+    # Hosted deploys read the admin password from DATEKNIGHT_ADMIN_PASSWORD
+    # and never print it.
+    admin_pw = (os.environ.get("DATEKNIGHT_ADMIN_PASSWORD") or "").strip()
+    if not admin_pw:
+        admin_pw = secrets.token_urlsafe(9)
     return [
-        ("Admin", "admin@dateknight.local", secrets.token_urlsafe(9), "admin"),
+        ("Admin", "admin@dateknight.local", admin_pw, "admin"),
         ("Demo Designer", "designer@dateknight.local", secrets.token_urlsafe(9), "designer"),
     ]
+
+
+def _hosted():
+    return bool(
+        (os.environ.get("CURSOR_APP_ID") or "").strip()
+        or (os.environ.get("DATEKNIGHT_ADMIN_PASSWORD") or "").strip()
+        or USING_POSTGRES
+    )
 
 
 def migrate_sandbox(conn):
@@ -187,13 +254,17 @@ def load_seed_json(conn):
 
 def init_db():
     now = datetime.utcnow().isoformat()
-    with sqlite3.connect(DB) as conn:
-        conn.executescript(SCHEMA)
-
-        # Lightweight migrations for databases created before a column existed
-        pkg_cols = [r[1] for r in conn.execute("PRAGMA table_info(packages)")]
-        if "video_url" not in pkg_cols:
-            conn.execute("ALTER TABLE packages ADD COLUMN video_url TEXT DEFAULT ''")
+    conn = connect(DB)
+    try:
+        if USING_POSTGRES:
+            conn.executescript(PG_SCHEMA)
+        else:
+            conn.executescript(SCHEMA)
+            conn.executescript(EXTRA_SCHEMA)
+            # Lightweight migrations for databases created before a column existed
+            pkg_cols = [r[1] for r in conn.execute("PRAGMA table_info(packages)")]
+            if "video_url" not in pkg_cols:
+                conn.execute("ALTER TABLE packages ADD COLUMN video_url TEXT DEFAULT ''")
 
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             seed_users = _seed_users()
@@ -202,19 +273,25 @@ def init_db():
                     "INSERT INTO users (name,email,password_hash,role,created_at) VALUES (?,?,?,?,?)",
                     (name, email, generate_password_hash(pw), role, now),
                 )
-            print("Seeded users (SAVE THESE — shown only once):")
-            for name, email, pw, role in seed_users:
-                print(f"  {role:9} {email}  /  {pw}")
+            if _hosted():
+                print("Seeded users. Admin signs in as admin@dateknight.local.")
+            else:
+                print("Seeded users (SAVE THESE — shown only once):")
+                for name, email, pw, role in seed_users:
+                    print(f"  {role:9} {email}  /  {pw}")
 
         if conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0:
-            if migrate_sandbox(conn):
+            if not USING_POSTGRES and migrate_sandbox(conn):
                 print("Migrated venues + packages from Sandbox MVP.")
             elif load_seed_json(conn):
                 print("Seeded venues + packages from seed_data.json.")
             else:
                 print("No seed source found — starting with an empty venue list.")
+        conn.commit()
+    finally:
+        conn.close()
 
-    print(f"DB ready: {DB}")
+    print("DB ready")
 
 
 if __name__ == "__main__":

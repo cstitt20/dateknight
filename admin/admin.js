@@ -74,6 +74,9 @@ const Admin = (() => {
     const badge = document.getElementById("sidebar-user");
     badge.innerHTML = `<span class="user-dot"></span> ${esc(me.name)} <span class="user-role">${esc(me.role)}</span>`;
     document.getElementById("nav-users").style.display = me.role === "admin" ? "" : "none";
+    document.getElementById("nav-invites").style.display = me.role === "admin" ? "" : "none";
+    document.getElementById("nav-site").style.display = me.role === "admin" ? "" : "none";
+    if (window.SuperAdmin) SuperAdmin.afterAuth();
     loadDashboard();
     loadTypes().then(loadLocations);
   }
@@ -90,6 +93,9 @@ const Admin = (() => {
     if (name === "packages") loadPackagesTab();
     if (name === "users")    loadUsersTab();
     if (name === "intake" && typeof AiIntake !== "undefined") AiIntake.onShow();
+    if (name === "invites" && window.SuperAdmin) SuperAdmin.loadInvites();
+    if (name === "site" && window.SuperAdmin) SuperAdmin.loadSite();
+    if (name === "aimode" && window.AiMode) AiMode.onShow();
   }
 
   // ── Dashboard ─────────────────────────────────────────────────────────────
@@ -464,17 +470,21 @@ const Admin = (() => {
         return;
       }
       grid.innerHTML = photos.map(p => `
-        <div class="ai-photo-thumb" data-url="${esc(p.url)}" onclick="Admin.selectPhoto('${esc(p.url)}')" title="${esc(p.label)}">
+        <div class="ai-photo-thumb" data-url="${esc(p.url)}" title="${esc(p.label)}">
           <img src="${esc(p.url)}" alt="${esc(p.label)}" loading="lazy" onerror="this.closest('.ai-photo-thumb').style.display='none'" />
           <span class="photo-label">${esc(p.label)}</span>
         </div>
       `).join("");
+      grid.querySelectorAll(".ai-photo-thumb").forEach(el => {
+        el.addEventListener("click", () => selectPhoto(el.dataset.url || ""));
+      });
     } catch {
       grid.innerHTML = '<p class="ai-note">Could not load photos.</p>';
     }
   }
 
   function selectPhoto(url) {
+    if (!/^https?:\/\//i.test(url || "")) return;
     document.getElementById("loc-photo").value = url;
     document.querySelectorAll(".ai-photo-thumb").forEach(el => {
       el.classList.toggle("selected", el.dataset.url === url);
@@ -1059,7 +1069,8 @@ const Admin = (() => {
   const ROLE_LABELS = { admin: "Admin", designer: "Designer", customer: "Customer" };
 
   async function loadUsersTab() {
-    const users = await api("/users");
+    const q = (document.getElementById("user-search")?.value || "").trim();
+    const users = await api("/users" + (q ? "?q=" + encodeURIComponent(q) : ""));
     const list = document.getElementById("users-list");
     list.innerHTML = users.map(u => `
       <div class="user-row ${u.active ? "" : "inactive"}">
@@ -1071,7 +1082,7 @@ const Admin = (() => {
         <span class="role-pill role-${u.role}">${ROLE_LABELS[u.role] || u.role}</span>
         <span class="status-pill ${u.active ? "published" : "draft"}">${u.active ? "Active" : "Deactivated"}</span>
         <div class="pkg-row-actions">
-          ${u.role !== "customer" ? `<button class="btn-outline btn-sm" onclick="Admin.openUserModal(${u.id})">Edit</button>` : ""}
+          <button class="btn-outline btn-sm" onclick="Admin.openUserModal(${u.id})">Edit</button>
           ${u.id !== me.id ? `<button class="btn-ghost btn-sm" onclick="Admin.toggleUserActive(${u.id}, ${u.active})">${u.active ? "Deactivate" : "Reactivate"}</button>` : ""}
         </div>
       </div>
@@ -1177,6 +1188,6 @@ const Admin = (() => {
     loadLocations, toast,
     aiComplete, selectPhoto, deepDive,
     openAiDraft, closeAiDraft, runAiDraft, runResearch,
-    openUserModal, closeUserModal, saveUser, toggleUserActive,
+    openUserModal, closeUserModal, saveUser, toggleUserActive, loadUsersTab,
   };
 })();

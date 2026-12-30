@@ -12,6 +12,8 @@
 </head>
 <body>
 
+  <div id="site-banner" class="site-banner" hidden></div>
+
   <!-- NAV -->
   <header class="nav">
     <button class="nav-logo" onclick="App.go('')">
@@ -39,8 +41,8 @@
         <div class="hero-inner">
           <div class="hero-content">
             <p class="hero-eyebrow">Denver · Castle Rock · Colorado Front Range</p>
-            <h1 class="hero-title">Your perfect date,<br><em>already planned.</em></h1>
-            <p class="hero-sub">Curated date packages designed for couples across the Denver metro and Front Range. Pick a vibe, follow the steps, and enjoy the moment.</p>
+            <h1 class="hero-title" id="hero-title">Your perfect date,<br><em>already planned.</em></h1>
+            <p class="hero-sub" id="hero-sub">Curated date packages designed for couples across the Denver metro and Front Range. Pick a vibe, follow the steps, and enjoy the moment.</p>
             <div class="hero-cta">
               <button class="btn-primary btn-lg" onclick="document.getElementById('categories').scrollIntoView({behavior:'smooth'})">Explore Date Ideas</button>
               <button class="btn-surprise" onclick="App.surpriseMe()">🎲 Surprise Us</button>

@@ -9,9 +9,10 @@ import os
 import json
 import re
 import secrets
-import sqlite3
 from datetime import datetime
 from functools import wraps
+
+from db_compat import USING_POSTGRES, connect as db_connect
 
 from flask import Flask, jsonify, request, send_from_directory, abort, session
 from flask_cors import CORS
@@ -53,16 +54,43 @@ except ImportError:
 
 # ── App ───────────────────────────────────────────────────────────────────────
 
-app = Flask(__name__, static_folder=BASE)
-CORS(app, supports_credentials=True)
+app = Flask(__name__, static_folder=None)
+# Same-origin pages call /api; do not open credentialed cross-origin access.
+CORS(app, supports_credentials=False, origins=[])
 
-_secret_path = os.path.join(BASE, ".secret_key")
-if os.path.isfile(_secret_path):
-    app.secret_key = open(_secret_path).read().strip()
-else:
-    app.secret_key = secrets.token_hex(32)
-    with open(_secret_path, "w") as f:
-        f.write(app.secret_key)
+def _load_secret_key():
+    env_key = (os.environ.get("DATEKNIGHT_SECRET_KEY") or "").strip()
+    if env_key:
+        return env_key
+    if USING_POSTGRES:
+        from init_db import init_db as _boot
+        _boot()
+        conn = db_connect(DB)
+        try:
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key=?", ("secret_key",)
+            ).fetchone()
+            if row:
+                return row["value"] if not isinstance(row, tuple) else row[0]
+            key = secrets.token_hex(32)
+            conn.execute(
+                "INSERT INTO app_settings (key,value) VALUES (?,?)",
+                ("secret_key", key),
+            )
+            conn.commit()
+            return key
+        finally:
+            conn.close()
+    secret_path = os.path.join(BASE, ".secret_key")
+    if os.path.isfile(secret_path):
+        return open(secret_path).read().strip()
+    key = secrets.token_hex(32)
+    with open(secret_path, "w") as f:
+        f.write(key)
+    return key
+
+
+app.secret_key = _load_secret_key()
 
 # ── DB helpers ────────────────────────────────────────────────────────────────
 
@@ -73,11 +101,7 @@ INTERNAL_LOC_FIELDS = ("contact_name", "contact_email", "contact_phone",
 
 
 def db():
-    conn = sqlite3.connect(DB)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    return db_connect(DB)
 
 
 def _parse_json_fields(d, fields):
@@ -159,17 +183,30 @@ def admin_root():
     return send_from_directory(os.path.join(BASE, "admin"), "index.html")
 
 
+ADMIN_STATIC = {"admin.css", "admin.js", "ai-intake.js", "ai-mode.js", "super.js", "index.html"}
+ROOT_STATIC = {"styles.css", "app.js", "index.html", "invite.html"}
+UPLOAD_NAME_RE = re.compile(r"^reel_[A-Za-z0-9]+\.(mp4|webm|mov|m4v)$")
+
+
 @app.route("/admin/<path:p>")
 def admin_static(p):
+    if p not in ADMIN_STATIC:
+        abort(404)
     return send_from_directory(os.path.join(BASE, "admin"), p)
+
+
+@app.route("/uploads/<name>")
+def uploaded_file(name):
+    if not UPLOAD_NAME_RE.match(name or ""):
+        abort(404)
+    return send_from_directory(UPLOAD_DIR, name)
 
 
 @app.route("/<path:p>")
 def root_static(p):
-    full = os.path.join(BASE, p)
-    if os.path.isfile(full):
-        return send_from_directory(BASE, p)
-    abort(404)
+    if p not in ROOT_STATIC:
+        abort(404)
+    return send_from_directory(BASE, p)
 
 
 # ── Auth API ──────────────────────────────────────────────────────────────────
@@ -240,10 +277,16 @@ def me():
 @require_admin
 def list_users():
     with db() as conn:
-        rows = conn.execute(
-            "SELECT * FROM users ORDER BY CASE role WHEN 'admin' THEN 0 "
-            "WHEN 'designer' THEN 1 ELSE 2 END, name"
-        ).fetchall()
+        q = (request.args.get("q") or "").strip()
+        sql = ("SELECT * FROM users ORDER BY CASE role WHEN 'admin' THEN 0 "
+               "WHEN 'designer' THEN 1 ELSE 2 END, name")
+        params = []
+        if q:
+            sql = ("SELECT * FROM users WHERE name LIKE ? OR email LIKE ? "
+                   "ORDER BY CASE role WHEN 'admin' THEN 0 "
+                   "WHEN 'designer' THEN 1 ELSE 2 END, name")
+            params = [f"%{q}%", f"%{q}%"]
+        rows = conn.execute(sql, params).fetchall()
     return jsonify([user_to_dict(r) for r in rows])
 
 
@@ -284,6 +327,9 @@ def update_user(user_id):
         active = 1 if d.get("active", row["active"]) else 0
         if user_id == request.user["id"] and (role != "admin" or not active):
             return jsonify({"error": "You can't demote or deactivate yourself"}), 400
+        from platform_admin import would_remove_last_admin
+        if would_remove_last_admin(conn, user_id, role, active):
+            return jsonify({"error": "The last super admin cannot be demoted or deactivated"}), 400
         conn.execute("UPDATE users SET name=?, role=?, active=? WHERE id=?",
                      (name, role, active, user_id))
         if d.get("password"):
@@ -307,7 +353,7 @@ def couple_invite():
             code = conn.execute("SELECT invite_code FROM couples WHERE id=?",
                                 (couple_id,)).fetchone()["invite_code"]
         else:
-            code = secrets.token_hex(3).upper()
+            code = secrets.token_hex(8).upper()
             cur = conn.execute(
                 "INSERT INTO couples (invite_code,created_at) VALUES (?,?)",
                 (code, datetime.utcnow().isoformat()),
@@ -900,12 +946,19 @@ def ai_photos():
     hdrs = {"User-Agent": "Mozilla/5.0 (compatible; DateKnightBot/1.0)"}
 
     def _add(url, label, source):
-        if url and url.startswith("http") and not any(p["url"] == url for p in photos):
-            photos.append({"url": url, "label": label, "source": source})
+        if not url or not (url.startswith("https://") or url.startswith("http://")):
+            return
+        if any(p["url"] == url for p in photos):
+            return
+        photos.append({"url": url, "label": label, "source": source})
 
     if _SCRAPE and website:
         try:
-            resp = _req.get(website, timeout=8, headers=hdrs)
+            from ai_intake import validate_public_http_url
+            validate_public_http_url(website)
+            resp = _req.get(website, timeout=8, headers=hdrs, allow_redirects=False)
+            if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+                raise ValueError("redirect blocked")
             soup = _BS(resp.text, "html.parser")
             og = soup.find("meta", property="og:image")
             if og:
@@ -1074,6 +1127,24 @@ prices, and practical tips. Note anything time-sensitive with its dates."""
 
 # ── AI Intake companion (additive; existing AI routes stay as they are) ───────
 
+from platform_admin import register_platform as _register_platform
+_register_platform(app, {
+    "db": db,
+    "require_admin": require_admin,
+    "user_to_dict": user_to_dict,
+    "base": BASE,
+})
+
+from ai_mode import register_ai_mode as _register_ai_mode
+_register_ai_mode(app, {
+    "db": db,
+    "current_user": current_user,
+    "ai_client": _ai_client,
+    "ai_model": AI_MODEL,
+    "loc_to_dict": loc_to_dict,
+    "pkg_to_dict": pkg_to_dict,
+})
+
 from ai_intake import register_ai_intake as _register_ai_intake
 _register_ai_intake(app, {
     "db": db,
@@ -1118,5 +1189,8 @@ if __name__ == "__main__":
     print("\n  Date Knight running:")
     print(f"  Customer site   ->  http://localhost:{port}")
     print(f"  Designer portal ->  http://localhost:{port}/admin\n")
-    app.run(host="0.0.0.0" if os.environ.get("PORT") else "127.0.0.1",
-            port=port, debug=not os.environ.get("PORT"), use_reloader=False)
+    if os.environ.get("PORT") or os.environ.get("DATEKNIGHT_PRODUCTION"):
+        from waitress import serve
+        serve(app, host="0.0.0.0", port=port)
+    else:
+        app.run(host="127.0.0.1", port=port, debug=True, use_reloader=False)

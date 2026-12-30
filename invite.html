@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Date Knight — Creator invite</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; background: #fdfcfa; color: #1b1b1b; }
+    .invite-card { max-width: 420px; margin: 12vh auto; background: #fff; border: 1px solid #eae4dc; border-radius: 16px; padding: 28px; }
+    .invite-card h1 { font-size: 24px; margin: 0 0 8px; }
+    .invite-card p { color: #5c564e; }
+    .invite-card input { width: 100%; margin: 8px 0; padding: 10px; border: 1px solid #eae4dc; border-radius: 8px; }
+    .invite-card button { margin-top: 8px; background: #e8112d; color: #fff; border: 0; border-radius: 8px; padding: 10px 14px; }
+    .invite-error { color: #b30d22; }
+  </style>
+</head>
+<body>
+  <div class="invite-card">
+    <h1>Join Date Knight</h1>
+    <p id="invite-status">Checking this invite…</p>
+    <form id="invite-form" hidden>
+      <input id="invite-name" placeholder="Your name" required />
+      <input id="invite-email" type="email" placeholder="Email" required />
+      <input id="invite-password" type="password" placeholder="Choose a password (6+ characters)" required />
+      <button type="submit">Create creator account</button>
+    </form>
+    <p id="invite-error" class="invite-error"></p>
+  </div>
+  <script>
+    const token = location.pathname.split("/").filter(Boolean).pop();
+    const statusEl = document.getElementById("invite-status");
+    const form = document.getElementById("invite-form");
+    const err = document.getElementById("invite-error");
+    fetch("/api/invites/preview/" + encodeURIComponent(token)).then(async r => {
+      const data = await r.json();
+      if (!data.ok) {
+        statusEl.textContent = data.error || "This invite link is not valid.";
+        return;
+      }
+      statusEl.textContent = "Set your name and password to join as a creator.";
+      if (data.name) document.getElementById("invite-name").value = data.name;
+      if (data.email) {
+        document.getElementById("invite-email").value = data.email;
+        document.getElementById("invite-email").readOnly = true;
+      }
+      form.hidden = false;
+    }).catch(() => { statusEl.textContent = "This invite link is not valid."; });
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      err.textContent = "";
+      const res = await fetch("/api/invites/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          token,
+          name: document.getElementById("invite-name").value.trim(),
+          email: document.getElementById("invite-email").value.trim(),
+          password: document.getElementById("invite-password").value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) { err.textContent = data.error || "Could not accept this invite"; return; }
+      location.href = "/admin";
+    });
+  </script>
+</body>
+</html>
