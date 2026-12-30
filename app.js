@@ -46,18 +46,36 @@ const App = (() => {
 
   // ── Routing (hash-based, shareable) ───────────────────────────────────────
 
-  function go(route) { location.hash = route ? "#/" + route : "#/"; }
+  function datePath(id) {
+    const pkg = packages.find(p => p.id === id);
+    const slug = (pkg?.title || "date").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "date";
+    return "/date/" + id + "-" + slug;
+  }
+
+  function go(route) {
+    if (!route) { location.href = "/"; return; }
+    if (route.startsWith("date/")) { location.href = datePath(parseInt(route.slice(5))); return; }
+    if (route === "about") { location.href = "/about"; return; }
+    location.hash = "#/" + route;
+  }
   function goBack()  { go(""); }
 
   function route() {
     const hash = location.hash.replace(/^#\/?/, "");
-    if (detailMap) { detailMap.remove(); detailMap = null; }
+    const pathDate = location.pathname.match(/^\/date\/(\d+)/);
     if (hash.startsWith("date/")) {
-      showDetail(parseInt(hash.slice(5)));
+      location.replace(datePath(parseInt(hash.slice(5))));
+      return;
+    }
+    if (hash === "about") {
+      location.replace("/about");
+      return;
+    }
+    if (detailMap) { detailMap.remove(); detailMap = null; }
+    if (pathDate) {
+      showDetail(parseInt(pathDate[1]));
     } else if (hash === "list") {
       showView("list"); renderList();
-    } else if (hash === "about") {
-      showView("about");
     } else {
       showView("home");
     }
@@ -472,7 +490,7 @@ const App = (() => {
   }
 
   function sharePackage(id) {
-    const url = `${location.origin}${location.pathname}#/date/${id}`;
+    const url = `${location.origin}${datePath(id)}`;
     if (navigator.share) {
       navigator.share({ title: "Date Knight", url }).catch(() => {});
     } else {
