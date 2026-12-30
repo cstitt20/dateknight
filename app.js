@@ -19,6 +19,9 @@ const App = (() => {
 
   let user = null;            // {id, name, partner, ...} or null
   let packages = [];
+  let siteContent = null;
+  const DEFAULT_HEADLINE = "Your perfect date, already planned.";
+  const DEFAULT_SUB = "Curated date packages designed for couples across the Denver metro and Front Range. Pick a vibe, follow the steps, and enjoy the moment.";
   let savedIds = new Set();
   let currentCategory = null;
   let authMode = "login";
@@ -117,7 +120,17 @@ const App = (() => {
     const length  = document.getElementById("f-length").value;
     const season  = document.getElementById("f-season").value;
 
-    return packages.filter(p => {
+    const featured = (siteContent && siteContent.featured_ids) || [];
+    const ordered = featured.length
+      ? [...packages].sort((a, b) => {
+          const ai = featured.indexOf(a.id), bi = featured.indexOf(b.id);
+          if (ai === -1 && bi === -1) return 0;
+          if (ai === -1) return 1;
+          if (bi === -1) return -1;
+          return ai - bi;
+        })
+      : packages;
+    return ordered.filter(p => {
       if (currentCategory && p.category !== currentCategory) return false;
       if (budget) {
         const c = costMax(p);
@@ -636,9 +649,30 @@ const App = (() => {
 
   // ── Init ──────────────────────────────────────────────────────────────────
 
+  async function loadSiteContent() {
+    if (DEMO) return;
+    try {
+      siteContent = await fetch("/api/site-content").then(r => r.json());
+    } catch { siteContent = null; }
+    if (!siteContent) return;
+    const banner = document.getElementById("site-banner");
+    if (banner && siteContent.announcement) {
+      banner.hidden = false;
+      banner.textContent = siteContent.announcement;
+    }
+    if (siteContent.hero_headline && siteContent.hero_headline !== DEFAULT_HEADLINE) {
+      const title = document.getElementById("hero-title");
+      if (title) title.textContent = siteContent.hero_headline;
+    }
+    if (siteContent.hero_subheadline && siteContent.hero_subheadline !== DEFAULT_SUB) {
+      const sub = document.getElementById("hero-sub");
+      if (sub) sub.textContent = siteContent.hero_subheadline;
+    }
+  }
+
   async function init() {
     renderCategories();
-    await Promise.all([loadPackages(), refreshMe()]);
+    await Promise.all([loadPackages(), refreshMe(), loadSiteContent()]);
     renderPackages();
     route();
     window.addEventListener("hashchange", route);

@@ -183,8 +183,8 @@ def admin_root():
     return send_from_directory(os.path.join(BASE, "admin"), "index.html")
 
 
-ADMIN_STATIC = {"admin.css", "admin.js", "ai-intake.js", "index.html"}
-ROOT_STATIC = {"styles.css", "app.js", "index.html"}
+ADMIN_STATIC = {"admin.css", "admin.js", "ai-intake.js", "ai-mode.js", "super.js", "index.html"}
+ROOT_STATIC = {"styles.css", "app.js", "index.html", "invite.html"}
 UPLOAD_NAME_RE = re.compile(r"^reel_[A-Za-z0-9]+\.(mp4|webm|mov|m4v)$")
 
 
@@ -277,10 +277,16 @@ def me():
 @require_admin
 def list_users():
     with db() as conn:
-        rows = conn.execute(
-            "SELECT * FROM users ORDER BY CASE role WHEN 'admin' THEN 0 "
-            "WHEN 'designer' THEN 1 ELSE 2 END, name"
-        ).fetchall()
+        q = (request.args.get("q") or "").strip()
+        sql = ("SELECT * FROM users ORDER BY CASE role WHEN 'admin' THEN 0 "
+               "WHEN 'designer' THEN 1 ELSE 2 END, name")
+        params = []
+        if q:
+            sql = ("SELECT * FROM users WHERE name LIKE ? OR email LIKE ? "
+                   "ORDER BY CASE role WHEN 'admin' THEN 0 "
+                   "WHEN 'designer' THEN 1 ELSE 2 END, name")
+            params = [f"%{q}%", f"%{q}%"]
+        rows = conn.execute(sql, params).fetchall()
     return jsonify([user_to_dict(r) for r in rows])
 
 
@@ -321,6 +327,9 @@ def update_user(user_id):
         active = 1 if d.get("active", row["active"]) else 0
         if user_id == request.user["id"] and (role != "admin" or not active):
             return jsonify({"error": "You can't demote or deactivate yourself"}), 400
+        from platform_admin import would_remove_last_admin
+        if would_remove_last_admin(conn, user_id, role, active):
+            return jsonify({"error": "The last super admin cannot be demoted or deactivated"}), 400
         conn.execute("UPDATE users SET name=?, role=?, active=? WHERE id=?",
                      (name, role, active, user_id))
         if d.get("password"):
@@ -1117,6 +1126,24 @@ prices, and practical tips. Note anything time-sensitive with its dates."""
 
 
 # ── AI Intake companion (additive; existing AI routes stay as they are) ───────
+
+from platform_admin import register_platform as _register_platform
+_register_platform(app, {
+    "db": db,
+    "require_admin": require_admin,
+    "user_to_dict": user_to_dict,
+    "base": BASE,
+})
+
+from ai_mode import register_ai_mode as _register_ai_mode
+_register_ai_mode(app, {
+    "db": db,
+    "current_user": current_user,
+    "ai_client": _ai_client,
+    "ai_model": AI_MODEL,
+    "loc_to_dict": loc_to_dict,
+    "pkg_to_dict": pkg_to_dict,
+})
 
 from ai_intake import register_ai_intake as _register_ai_intake
 _register_ai_intake(app, {

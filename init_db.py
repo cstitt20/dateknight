@@ -92,6 +92,58 @@ CREATE TABLE IF NOT EXISTS saves (
 );
 """
 
+# Added after the original schema so existing SQLite databases pick up new tables.
+EXTRA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS creator_invites (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    token       TEXT NOT NULL UNIQUE,
+    name        TEXT DEFAULT '',
+    email       TEXT DEFAULT '',
+    expires_at  TEXT,
+    used_at     TEXT,
+    used_by     INTEGER,
+    revoked_at  TEXT,
+    created_by  INTEGER,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_threads (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    title       TEXT DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id   INTEGER NOT NULL,
+    role        TEXT NOT NULL,
+    content     TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_proposals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id   INTEGER,
+    user_id     INTEGER NOT NULL,
+    tool_name   TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    created_at  TEXT NOT NULL,
+    decided_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS ai_audit (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    proposal_id INTEGER,
+    action      TEXT NOT NULL,
+    detail      TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+"""
+
 def _seed_users():
     # (name, email, password, role) — passwords are random per install and
     # printed once at first seed; change them in the Team tab after login.
@@ -208,6 +260,7 @@ def init_db():
             conn.executescript(PG_SCHEMA)
         else:
             conn.executescript(SCHEMA)
+            conn.executescript(EXTRA_SCHEMA)
             # Lightweight migrations for databases created before a column existed
             pkg_cols = [r[1] for r in conn.execute("PRAGMA table_info(packages)")]
             if "video_url" not in pkg_cols:

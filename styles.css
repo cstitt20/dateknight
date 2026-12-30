@@ -3,6 +3,11 @@
    crisp editorial white, signature red (#e8112d), red-duotone photography,
    one cinematic night-sky hero, bold geometric type.                        */
 
+.site-banner {
+  background: #e8112d; color: #fff; text-align: center;
+  font-size: 14px; padding: 8px 16px;
+}
+
 :root {
   --red:        #e8112d;
   --red-deep:   #b30d22;

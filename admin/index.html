@@ -68,9 +68,21 @@
       <span class="nav-label">Packages</span>
       <span class="nav-count" id="nav-pkg-count"></span>
     </button>
+    <button class="nav-item" data-tab="aimode" onclick="Admin.switchTab('aimode')" id="nav-aimode" style="display:none">
+      <span class="nav-icon">💬</span>
+      <span class="nav-label">AI Mode</span>
+    </button>
     <button class="nav-item" data-tab="users" onclick="Admin.switchTab('users')" id="nav-users" style="display:none">
       <span class="nav-icon">👥</span>
       <span class="nav-label">Team</span>
+    </button>
+    <button class="nav-item" data-tab="invites" onclick="Admin.switchTab('invites')" id="nav-invites" style="display:none">
+      <span class="nav-icon">✉️</span>
+      <span class="nav-label">Invites</span>
+    </button>
+    <button class="nav-item" data-tab="site" onclick="Admin.switchTab('site')" id="nav-site" style="display:none">
+      <span class="nav-icon">🖥</span>
+      <span class="nav-label">Site</span>
     </button>
   </nav>
 
@@ -433,16 +445,94 @@
     <div id="packages-list" class="packages-list"></div>
   </div>
 
+  <!-- TAB: AI MODE -->
+  <div id="tab-aimode" class="tab-panel">
+    <div class="page-header">
+      <div class="page-header-left">
+        <h1 class="page-title">AI Mode</h1>
+        <p class="page-desc">Chat with the assistant. Reads can run immediately. Every write waits for your approval, and new packages stay unpublished drafts.</p>
+      </div>
+      <button class="btn-outline" onclick="Admin.switchTab('builder')">Switch to manual Designer</button>
+    </div>
+    <div id="aimode-banner" class="intake-banner" style="display:none"></div>
+    <div class="aimode-layout">
+      <div class="intake-card">
+        <div id="aimode-log" class="aimode-log"></div>
+        <div class="field-row" style="margin-top:12px">
+          <input type="text" id="aimode-input" class="field-input" style="flex:1" placeholder="Ask AI Mode to find venues, draft a date, or review an invite…" onkeydown="if(event.key==='Enter')AiMode.send()" />
+          <button class="btn-primary" id="aimode-send" onclick="AiMode.send()">Send</button>
+        </div>
+      </div>
+      <div class="intake-card">
+        <h2 class="card-title">Proposed changes</h2>
+        <p class="card-desc">Nothing is saved until you approve it. Deletes and publishing need an extra confirmation.</p>
+        <div id="aimode-proposals"></div>
+        <div id="aimode-audit-wrap" style="display:none;margin-top:18px">
+          <h3 class="card-title">Audit log</h3>
+          <div id="aimode-audit"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- TAB: TEAM (admin only) -->
   <div id="tab-users" class="tab-panel">
     <div class="page-header">
       <div class="page-header-left">
         <h1 class="page-title">Team</h1>
-        <p class="page-desc">Designers, salespeople, and influencers with access to this portal — plus customer accounts.</p>
+        <p class="page-desc">Super admin controls for every account, including customers. Creators cannot open this screen.</p>
       </div>
       <button class="btn-primary" onclick="Admin.openUserModal()"><span>+</span> Add Team Member</button>
     </div>
+    <div class="toolbar">
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="user-search" class="search-input" placeholder="Search name or email…" oninput="Admin.loadUsersTab()" />
+      </div>
+    </div>
     <div id="users-list" class="users-list"></div>
+  </div>
+
+  <!-- TAB: INVITES -->
+  <div id="tab-invites" class="tab-panel">
+    <div class="page-header">
+      <div class="page-header-left">
+        <h1 class="page-title">Creator invites</h1>
+        <p class="page-desc">Create a single-use link and copy it to the creator. No email is sent from Date Knight.</p>
+      </div>
+    </div>
+    <div class="intake-card" style="max-width:720px;margin-bottom:16px">
+      <div class="field-row">
+        <div class="field"><label class="field-label">Name <span class="field-hint">optional</span></label><input id="invite-name" class="field-input" /></div>
+        <div class="field"><label class="field-label">Email <span class="field-hint">optional</span></label><input id="invite-email" class="field-input" /></div>
+        <div class="field"><label class="field-label">Expires in hours</label><input id="invite-hours" class="field-input" type="number" value="168" /></div>
+      </div>
+      <button class="btn-primary" onclick="SuperAdmin.createInvite()">Create invite link</button>
+      <p id="invite-created" class="card-desc" style="margin-top:10px"></p>
+    </div>
+    <div id="invites-list" class="users-list"></div>
+  </div>
+
+  <!-- TAB: SITE -->
+  <div id="tab-site" class="tab-panel">
+    <div class="page-header">
+      <div class="page-header-left">
+        <h1 class="page-title">Site content</h1>
+        <p class="page-desc">Edit the homepage without changing code. Leave a field as-is to keep the current look.</p>
+      </div>
+    </div>
+    <div class="intake-card" style="max-width:720px">
+      <div class="field"><label class="field-label">Hero headline</label><input id="site-headline" class="field-input" /></div>
+      <div class="field"><label class="field-label">Hero subheadline</label><textarea id="site-sub" class="field-input field-textarea" rows="3"></textarea></div>
+      <div class="field"><label class="field-label">Announcement banner</label><input id="site-announce" class="field-input" placeholder="Leave blank for no banner" /></div>
+      <div class="field"><label class="field-label">Featured package IDs <span class="field-hint">comma separated, in display order</span></label><input id="site-featured" class="field-input" placeholder="e.g. 3, 1, 5" /></div>
+      <label class="field-label"><input type="checkbox" id="site-ai-creators" /> Allow creators to use AI Mode</label>
+      <div class="intake-actions"><button class="btn-primary" onclick="SuperAdmin.saveSite()">Save site content</button></div>
+    </div>
+    <div class="intake-card" style="max-width:720px;margin-top:16px">
+      <h2 class="card-title">AI audit log</h2>
+      <div id="site-audit"></div>
+    </div>
   </div>
 
 </main>
@@ -630,8 +720,9 @@
       <div class="field">
         <label class="field-label">Role</label>
         <select id="user-role" class="field-input">
-          <option value="designer">Designer — venues & packages</option>
-          <option value="admin">Admin — everything</option>
+          <option value="designer">Creator — venues & packages</option>
+          <option value="admin">Super admin — everything</option>
+          <option value="customer">Customer</option>
         </select>
       </div>
       <input type="hidden" id="user-editing-id" value="" />
@@ -705,5 +796,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="admin.js"></script>
 <script src="ai-intake.js"></script>
+<script src="super.js"></script>
+<script src="ai-mode.js"></script>
 </body>
 </html>

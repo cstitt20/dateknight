@@ -273,4 +273,48 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS creator_invites (
+    id          SERIAL PRIMARY KEY,
+    token       TEXT NOT NULL UNIQUE,
+    name        TEXT DEFAULT '',
+    email       TEXT DEFAULT '',
+    expires_at  TEXT,
+    used_at     TEXT,
+    used_by     INTEGER,
+    revoked_at  TEXT,
+    created_by  INTEGER,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_threads (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER NOT NULL,
+    title       TEXT DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id          SERIAL PRIMARY KEY,
+    thread_id   INTEGER NOT NULL,
+    role        TEXT NOT NULL,
+    content     TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_proposals (
+    id          SERIAL PRIMARY KEY,
+    thread_id   INTEGER,
+    user_id     INTEGER NOT NULL,
+    tool_name   TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    created_at  TEXT NOT NULL,
+    decided_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS ai_audit (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER NOT NULL,
+    proposal_id INTEGER,
+    action      TEXT NOT NULL,
+    detail      TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
 """
