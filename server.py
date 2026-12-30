@@ -745,7 +745,12 @@ def delete_package(pkg_id):
 # ── Uploads (reel clips) ─────────────────────────────────────────────────────
 
 UPLOAD_DIR = os.path.join(BASE, "uploads")
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+try:
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+except OSError:
+    # Serverless hosts may mount the app read-only. Keep uploads off the bundle.
+    UPLOAD_DIR = os.path.join("/tmp", "dateknight-uploads")
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
 ALLOWED_VIDEO_EXT = {".mp4", ".webm", ".mov", ".m4v"}
 MAX_UPLOAD_MB = 80
 
